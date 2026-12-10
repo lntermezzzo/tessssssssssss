@@ -29,7 +29,7 @@ const TTL_FOUND = 14 * 24 * 3600; // foto jarang berubah
 const TTL_EMPTY = 3 * 24 * 3600; // semua sumber kosong: coba lagi 3 hari lagi
 const TTL_ERROR = 10 * 60; // sumber luar bermasalah: coba lagi 10 menit lagi
 
-const FETCH_OPTS = { timeoutMs: 6000, retries: 0 };
+const FETCH_OPTS = { timeoutMs: 15000, retries: 0 }; // STB (ARM) lambat; indeks ubin cukup besar
 
 /*
  * Wikimedia membatasi laju (HTTP 429) bila terlalu banyak permintaan dari satu IP.
@@ -275,7 +275,7 @@ async function tileIndex(lat, lng) {
       gscoord: coords.replace(',', '|'),
       gsradius: '1500',
       gsnamespace: '6',
-      gslimit: '500',
+      gslimit: '300',
       gsprimary: 'primary',
     });
     const data = await politeFetch(`${COMMONS_API}?${params}`);
