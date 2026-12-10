@@ -26,6 +26,7 @@ export default function PlanFormScreen({ navigation, route }) {
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   const [estimateAttempt, setEstimateAttempt] = useState(0);
+  const [estimateOpen, setEstimateOpen] = useState(false);
   const [targetTime, setTargetTime] = useState('11:00');
   const [estimatedTime, setEstimatedTime] = useState(null);
   const { lat, lng } = place;
@@ -43,6 +44,11 @@ export default function PlanFormScreen({ navigation, route }) {
   const baseTimes = ['09:00', preferredTime, '13:30', '14:30'];
   if (time && !baseTimes.includes(time)) baseTimes[1] = time;
   const timings = [...new Set(baseTimes)].sort();
+
+  function toggleEstimate() {
+    if (!estimateOpen) setEstimateAttempt(value => value + 1);
+    setEstimateOpen(!estimateOpen);
+  }
 
   function openPicker(mode) {
     const initial = localDate(date);
@@ -88,19 +94,19 @@ export default function PlanFormScreen({ navigation, route }) {
   return <ScrollView keyboardShouldPersistTaps="handled" style={styles.page} contentContainerStyle={{ flexGrow: 1 }}>
     <Header variant="form" subtitle="Jadwal Perjalanan" title={plan ? 'Ubah Rencana Kunjungan' : 'Buat Rencana Kunjungan'} onBack={navigation.goBack} />
     <Sheet style={{ gap: 24 }}>
-      <View style={[styles.panel, styles.row, { gap: 0, minHeight: 92 }]}>
+      <View style={[styles.panel, local.corners, styles.row, local.destination]}>
         <Photo sources={destinationPhotos(place).map(photo => photo.source)}
-          style={{ width: 96, alignSelf: 'stretch', padding: 5, justifyContent: 'flex-end' }}>
-          <Tag>{Number.isFinite(place.score) ? Math.round(place.score * 100) + '% cocok' : null}</Tag>
+          shade="thumbnail" style={local.destinationPhoto}>
+          <Tag kind="mono" size={12} style={local.photoScore}>{Number.isFinite(place.score) ? Math.round(place.score * 100) + '% cocok' : null}</Tag>
         </Photo>
-        <View style={{ flex: 1, padding: 12, gap: 3 }}>
-          <Tag soft>{placeSetting(place)}</Tag>
-          <Txt kind="strong" size={16}>{place.name}</Txt>
-          <Txt size={11} color={COLORS.muted}>{[categories[place.category]?.[0], place.address, distance(place.distance_m)].filter(Boolean).join(' · ')}</Txt>
+        <View style={local.destinationInfo}>
+          <Tag soft icon={place.category === 'alam' ? 'leaf-outline' : 'business-outline'} size={12} style={local.photoScore}>{placeSetting(place)}</Tag>
+          <Txt kind="subheading" size={16}>{place.name}</Txt>
+          <Txt size={12} color="#334959">{[categories[place.category]?.[0], place.address, distance(place.distance_m)].filter(Boolean).join(' · ')}</Txt>
         </View>
       </View>
       <View style={{ gap: 8 }}>
-        <View style={styles.between}><Txt kind="strong" size={16}>Pilih Tanggal</Txt><Txt kind="strong" size={11}>Prakiraan 3 Hari</Txt></View>
+        <View style={styles.between}><Txt kind="subheading" size={16}>Pilih Tanggal</Txt><Txt kind="strong" size={12} color="#334959">Prakiraan 3 Hari</Txt></View>
         <View style={[styles.row, { alignItems: 'stretch' }]}>
           {dates.map((item, index) => {
             const chosen = date === item;
@@ -117,42 +123,55 @@ export default function PlanFormScreen({ navigation, route }) {
             </Pressable>;
           })}
         </View>
-        <Pressable onPress={() => openPicker('date')} accessibilityRole="button"
-          style={[styles.between, local.picker, { minHeight: 42 }]}>
-          <View style={[styles.row, { flex: 1 }]}><Icon name="date" /><Txt kind="strong" size={14}>Atau pilih tanggal lain</Txt></View>
-          <Txt kind="mono" size={11}>{localDate(date).toLocaleDateString('id-ID')}</Txt>
+        <Pressable onPress={() => openPicker('date')} accessibilityRole="button" style={[styles.between, local.picker]}>
+          <View style={[styles.row, local.pickerLabel]}><Icon name="date" /><Txt kind="strong" size={14} color="#334959">Atau pilih tanggal lain</Txt></View>
+          <Txt kind="mono" size={12}>{localDate(date).toLocaleDateString('id-ID', { day: '2-digit', month: '2-digit', year: 'numeric' })}</Txt>
         </Pressable>
       </View>
       <View style={{ gap: 8 }}>
         <View style={styles.between}>
-          <Txt kind="strong" size={16}>Jam Berangkat</Txt>
-          {place.opening_hours ? <Txt kind="strong" size={11} numberOfLines={2} style={{ flexShrink: 1 }}>Buka {place.opening_hours}</Txt> : null}
+          <Txt kind="subheading" size={16}>Jam Berangkat</Txt>
+          {place.opening_hours ? <Txt kind="strong" size={12} color={COLORS.blue} numberOfLines={2} style={{ flexShrink: 1 }}>Buka {place.opening_hours}</Txt> : null}
         </View>
         <View style={local.timeGrid}>
-          {timings.map(item => <Chip key={item} active={time === item} onPress={() => setTime(item)}
-            style={{ alignItems: 'center', flexBasis: '48%', flexGrow: 1, minHeight: 34 }}>
-            {item} WIB{item === preferredTime ? ' Optimal' : ''}</Chip>)}
+          {timings.map(item => {
+            const selected = time === item;
+            return <Pressable key={item} accessibilityRole="button" accessibilityState={{ selected }}
+              onPress={() => setTime(item)} style={[styles.chip, local.timeOption, selected && styles.active]}>
+              <Txt kind="mono" size={12} color={selected ? COLORS.chip : COLORS.ink}>{item} WIB</Txt>
+              {item === preferredTime ? <Txt kind="strong" size={12} color={selected ? COLORS.faint : COLORS.blue}>Optimal</Txt> : null}
+            </Pressable>;
+          })}
         </View>
-        <View style={styles.row}>
-          <Pressable onPress={() => openPicker('time')} accessibilityRole="button"
-            accessibilityLabel={'Jam Berangkat ' + clockField(time)} style={[styles.between, local.picker, { flex: 1 }]}>
-            <View style={[styles.row, { gap: 4 }]}><Icon name="hours" /><Txt kind="strong" size={12}>Jam</Txt></View>
-            <Txt kind="mono" size={11}>{clockField(time)}</Txt>
-          </Pressable>
-          <Button variant="secondary" compact title="Cek Jam Berangkat" icon="checkDeparture" iconSize={16}
-            style={{ flex: 1, minHeight: 36 }} onPress={() => setEstimateAttempt(value => value + 1)} />
-        </View>
-        {estimateAttempt > 0 ? <DepartureEstimate date={date} origin={coordinates} destination={destination}
-          attempt={estimateAttempt} targetTime={targetTime} onPickTarget={() => openPicker('target')} onApply={value => {
-            setTime(value);
-            setEstimatedTime({ date, time: value });
-          }} /> : null}
+        <Pressable onPress={() => openPicker('time')} accessibilityRole="button"
+          accessibilityLabel={'Jam Berangkat ' + clockField(time)} style={[styles.between, local.picker]}>
+          <View style={[styles.row, local.pickerLabel]}><Icon name="manualTime" /><Txt kind="strong" size={14} color="#334959">Atau atur jam sendiri</Txt></View>
+          <Txt kind="mono" size={12}>{clockField(time)}</Txt>
+        </Pressable>
+        <Pressable accessibilityRole="button" accessibilityState={{ expanded: estimateOpen }}
+          accessibilityLabel="Cek Jam Berangkat" onPress={toggleEstimate} style={[styles.between, local.estimateTrigger]}>
+          <View style={[styles.row, local.pickerLabel]}>
+            <Icon name="checkDeparture" />
+            <Txt kind="strong" color={COLORS.chip} style={{ flexShrink: 1 }}>Cek Jam Berangkat</Txt>
+          </View>
+          <View style={styles.row}>
+            <Txt kind="strong" color={COLORS.chip} size={12}>Hitung rute</Txt>
+            <Icon name="estimateChevron" style={{ width: 16, height: 16, transform: [{ rotate: estimateOpen ? '0deg' : '180deg' }] }} />
+          </View>
+        </Pressable>
+        {estimateAttempt > 0 ? <View style={estimateOpen ? local.estimatePanel : { display: 'none' }}>
+          <DepartureEstimate date={date} origin={coordinates} destination={destination} open={estimateOpen}
+            attempt={estimateAttempt} targetTime={targetTime} onPickTarget={() => openPicker('target')} onApply={value => {
+              setTime(value);
+              setEstimatedTime({ date, time: value });
+            }} />
+        </View> : null}
         {picker ? <DateTimePicker {...picker} /> : null}
       </View>
-      {day ? <Gradient colors={['#D6E5E8', '#B9CED6']} style={[styles.panel, { minHeight: 82, padding: 12, gap: 5 }]}>
+      {day ? <Gradient colors={[COLORS.chip, '#C0D1D7', '#B4C9D0']} style={[styles.panel, local.corners, local.forecast]}>
         <View style={styles.between}>
-          <Txt size={11} kind="mono">{shortDate(date)}{time ? ' · ' + time + ' WIB' : ''}</Txt>
-          <Txt kind="strong" size={11}>{[Number.isFinite(day.temp_max_c) ? Math.round(day.temp_max_c) + '°C' : null, day.condition].filter(Boolean).join(' · ')}</Txt>
+          <Txt size={12} kind="mono" color={COLORS.blue} style={{ flexShrink: 1 }}>{date === dates[0] ? 'Besok, ' : ''}{shortDate(date)}{time ? ' · ' + time + ' WIB' : ''}</Txt>
+          <Txt kind="strong" size={12} style={{ flexShrink: 1, textAlign: 'right' }}>{[Number.isFinite(day.temp_max_c) ? Math.round(day.temp_max_c) + '°C' : null, day.condition].filter(Boolean).join(' · ')}</Txt>
         </View>
         {day.precipitation_probability_max != null ? <Txt size={12}>Peluang hujan harian hingga {day.precipitation_probability_max}%.</Txt> : null}
       </Gradient> : null}
@@ -166,7 +185,7 @@ export default function PlanFormScreen({ navigation, route }) {
       </View> : null}
       {error ? <Txt color={COLORS.danger} accessibilityLiveRegion="polite">{error}</Txt> : null}
       <View style={{ gap: 8 }}>
-        <Button title="Simpan Rencana Kunjungan" icon="calendarLight" busy={busy} onPress={submit} />
+        <Button title="Simpan Rencana Kunjungan" icon="savePlan" busy={busy} onPress={submit} />
         <Button title="Batal" variant="secondary" disabled={busy} onPress={navigation.goBack} style={{ minHeight: 38 }} />
       </View>
       <Attribution />
@@ -175,10 +194,20 @@ export default function PlanFormScreen({ navigation, route }) {
 }
 
 const local = StyleSheet.create({
+  corners: { borderTopLeftRadius: 24, borderTopRightRadius: 12, borderBottomLeftRadius: 12, borderBottomRightRadius: 24 },
+  destination: { gap: 0, minHeight: 92 },
+  destinationPhoto: { width: 96, alignSelf: 'stretch', padding: 4, justifyContent: 'flex-end' },
+  destinationInfo: { flex: 1, padding: 12, gap: 3 },
+  photoScore: { paddingVertical: 2, paddingHorizontal: 8 },
   dateCard: { flex: 1, minHeight: 80, borderRadius: 16, borderWidth: 1, borderColor: '#BFC8C9',
     backgroundColor: COLORS.chip, alignItems: 'center', justifyContent: 'center', gap: 4 },
   checkedDate: { backgroundColor: COLORS.ink, borderColor: COLORS.ink },
-  picker: { minHeight: 36, paddingHorizontal: 12, borderRadius: 24, borderWidth: 1,
-    borderColor: '#BFC8C9', backgroundColor: COLORS.chip },
+  picker: { minHeight: 38, paddingVertical: 6, paddingLeft: 12, paddingRight: 38, borderRadius: 16,
+    borderWidth: 1, borderColor: '#BFC8C9', backgroundColor: COLORS.panel },
+  pickerLabel: { flex: 1, gap: 4 },
   timeGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  timeOption: { minHeight: 34, flexBasis: '47%', flexGrow: 1, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 5 },
+  estimateTrigger: { minHeight: 38, borderRadius: 24, paddingHorizontal: 16, paddingVertical: 6, backgroundColor: COLORS.blue },
+  estimatePanel: { paddingTop: 4 },
+  forecast: { minHeight: 82, padding: 12, gap: 4, borderColor: '#63899A66' },
 });

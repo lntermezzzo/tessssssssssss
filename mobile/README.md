@@ -16,6 +16,12 @@ npm start
 
 Aplikasi memakai `https://sabeb.stei.fun/api` secara bawaan. Untuk memakai server lain, salin `.env.example` menjadi `.env`, ubah `EXPO_PUBLIC_API_URL`, lalu mulai ulang Expo. Nilai variabel tersebut terlihat oleh klien.
 
+## Cadangan foto Google Maps
+
+Kartu Jelajah yang diperbesar dan Detail Destinasi dapat memuat foto Google Maps saat sumber yang sudah ada tidak menemukan foto tempat tersebut. Foto diminta melalui `GET /api/app/places/:id/google-photos` dengan sesi Delight Travel. API foto untuk kelompok mitra tetap di `GET /api/places/:id/photo`.
+
+Untuk mengaktifkannya, aktifkan Places API (New) di proyek Google Cloud dan isi `GOOGLE_PLACES_API_KEY` di `backend/.env` pada server. Gunakan key server yang dibatasi ke Places API. Biarkan kosong untuk memakai alur foto yang sudah ada. Sebelum penggunaan produksi, siapkan billing, syarat penggunaan, dan kebijakan privasi aplikasi sesuai [kebijakan Places API](https://developers.google.com/maps/documentation/places/web-service/policies).
+
 ## Pemeriksaan
 
 `npm run check` mengekspor bundle Android dan aset ke `dist/`. Ekspor Metro berbeda dari file APK. Dalam tahap Expo Go, APK yang terpasang di ponsel adalah Expo Go, dan aplikasi proyek dimuat dari Metro.

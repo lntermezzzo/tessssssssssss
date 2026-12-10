@@ -33,11 +33,20 @@ export function destinationPhotos(place, relatedPhotos = []) {
   ];
   const seen = new Set();
   return photos.filter(photo => {
-    const key = photo.url ? decodePhotoUrl(photo.url) : photo.source.uri || photo.source;
+    const key = commonsFileKey(photo.url) || commonsFileKey(photo.source.uri) ||
+      (photo.url ? decodePhotoUrl(photo.url) : photo.source.uri || photo.source);
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
   });
+}
+
+function commonsFileKey(url) {
+  if (typeof url !== 'string') return null;
+  const page = url.match(/^https:\/\/commons\.wikimedia\.org\/wiki\/(?:File:|Special:FilePath\/)([^?#]+)/i);
+  const upload = url.match(/^https:\/\/upload\.wikimedia\.org\/wikipedia\/commons\/(?:thumb\/)?[a-f]\/\w{2}\/([^/?#]+)/i);
+  const file = page?.[1] || upload?.[1];
+  return file ? 'commons:' + decodePhotoUrl(file) : null;
 }
 
 function decodePhotoUrl(url) {
