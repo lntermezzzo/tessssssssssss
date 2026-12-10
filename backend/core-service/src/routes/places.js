@@ -155,7 +155,9 @@ router.get(
       }
 
       const result = await photos.resolvePhoto(placeId, hints);
-      res.set('Cache-Control', 'public, max-age=3600');
+      const previewRequested = q.preview === '1';
+      // Perubahan PHOTO_MODE dibaca dari respons baru. Foto Wikimedia tetap memakai cache SQLite.
+      res.set('Cache-Control', previewRequested ? 'no-store' : 'public, max-age=3600');
       res.json({
         place_id: placeId,
         photo: result.photo,
@@ -166,6 +168,7 @@ router.get(
           source: result.photo ? result.photo.source : 'placeholder',
           sources_checked: result.tried,
           degraded: result.errors.length > 0,
+          ...(previewRequested ? { preview_allowed: photos.allowPhotoPreview(result.photo) } : {}),
           attribution:
             'Foto dari Wikimedia Commons / Wikipedia / OpenStreetMap; lisensi mengikuti masing-masing berkas.',
         },

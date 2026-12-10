@@ -7,7 +7,10 @@ export default function usePlacePhoto(place, enabled = true) {
   const { session } = useAuth();
   const id = place?.id;
   const active = Boolean(enabled && id);
-  const [state, setState] = useState(() => ({ id, value: active ? cachedPlacePhoto(place) : null, loading: false }));
+  const [state, setState] = useState(() => {
+    const value = active ? cachedPlacePhoto(place) : null;
+    return { id, value, loading: active && !value };
+  });
 
   useEffect(() => {
     if (!active) return undefined;
@@ -29,6 +32,7 @@ export default function usePlacePhoto(place, enabled = true) {
   const current = state.id === id ? state : { value: null, loading: active };
   return {
     photo: current.value?.photo || null,
+    preview: current.value?.preview || null,
     placeholder: current.value?.placeholder || null,
     loading: active && current.loading,
     done: active && !current.loading,

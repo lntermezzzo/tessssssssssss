@@ -2,7 +2,7 @@ import { request } from './ApiService.js';
 import { remotePhotoSource } from '../utils/wikimedia.js';
 
 // Foto destinasi dari backend: GET /places/:id/photo
-// Kartu dan detail memakai hasil yang terkait dengan destinasi atau placeholder kategori.
+// Pratinjau berbasis koordinat disimpan terpisah dari foto destinasi untuk layar Detail.
 // Backend sudah menyimpan hasil di cache SQLite; cache di sini hanya supaya
 // kartu yang sama tidak meminta ulang selama aplikasi terbuka.
 
@@ -16,13 +16,12 @@ const sourceLabels = {
   commons_name: 'Wikimedia Commons',
 };
 
-function toGalleryPhoto(photo, place) {
-  // A matching coordinate alone can point to a different subject, such as a car in the venue's parking lot.
-  if (!photo?.url || photo.nearby || photo.source === 'commons_geo' || photo.source === 'commons_nearby') return null;
+function toGalleryPhoto(photo, label) {
+  if (!photo?.url) return null;
   return {
     source: remotePhotoSource(photo.url),
     url: photo.credit?.page_url || photo.original_url || photo.url,
-    label: place.name || sourceLabels[photo.source] || 'Foto destinasi',
+    label: label || sourceLabels[photo.source] || 'Foto destinasi',
     author: photo.credit?.author || undefined,
     license: photo.credit?.license || undefined,
     licenseUrl: photo.credit?.license_url || undefined,
@@ -40,20 +39,29 @@ export async function loadPlacePhoto(place, { token } = {}) {
   if (pending.has(place.id)) return pending.get(place.id);
 
   const hasCoords = Number.isFinite(place.lat) && Number.isFinite(place.lng);
-  const query = hasCoords ? {
-    lat: place.lat,
-    lng: place.lng,
-    name: place.name,
-    category: place.category,
-    wikidata: place.wikidata || place.raw_tags?.wikidata,
-    wikipedia: place.wikipedia || place.raw_tags?.wikipedia,
-  } : undefined;
+  const query = {
+    preview: 1,
+    ...(hasCoords ? {
+      lat: place.lat,
+      lng: place.lng,
+      name: place.name,
+      category: place.category,
+      wikidata: place.wikidata || place.raw_tags?.wikidata,
+      wikipedia: place.wikipedia || place.raw_tags?.wikipedia,
+    } : {}),
+  };
 
   const job = request('/places/' + encodeURIComponent(place.id) + '/photo', { query, token, timeoutMs: 25000 })
     .then(data => {
-      const value = { photo: toGalleryPhoto(data.photo, place), placeholder: data.placeholder || null };
+      const candidate = data.photo;
+      const nearby = candidate?.nearby || candidate?.source === 'commons_geo' || candidate?.source === 'commons_nearby';
+      const value = {
+        photo: nearby ? null : toGalleryPhoto(candidate, place.name),
+        preview: nearby && data.meta?.preview_allowed === true ? toGalleryPhoto(candidate, 'Foto sekitar') : null,
+        placeholder: data.placeholder || null,
+      };
       // Hasil "gagal sementara" (mis. Wikimedia membatasi) tidak disimpan, supaya dicoba lagi saat refresh
-      if (value.photo || !data.meta?.degraded) results.set(place.id, value);
+      if (value.photo || value.preview || !data.meta?.degraded) results.set(place.id, value);
       return value;
     })
     .finally(() => pending.delete(place.id));
