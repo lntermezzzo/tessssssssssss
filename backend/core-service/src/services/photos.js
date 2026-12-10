@@ -257,7 +257,7 @@ const FILE_TTL = 30 * 24 * 3600;
 const tilePending = new Map();
 
 function tileKey(lat, lng) {
-  return `photo:tile:v1:${(Math.round(lat * 100) / 100).toFixed(2)},${(Math.round(lng * 100) / 100).toFixed(2)}`;
+  return `photo:tile:v2:${(Math.round(lat * 100) / 100).toFixed(2)},${(Math.round(lng * 100) / 100).toFixed(2)}`;
 }
 
 async function tileIndex(lat, lng) {
@@ -266,7 +266,7 @@ async function tileIndex(lat, lng) {
   if (hit) return hit;
   if (tilePending.has(key)) return tilePending.get(key);
   const job = (async () => {
-    const [, coords] = key.split(':tile:v1:');
+    const [, coords] = key.split(':tile:v2:');
     const params = new URLSearchParams({
       action: 'query',
       format: 'json',
@@ -279,10 +279,15 @@ async function tileIndex(lat, lng) {
       gsprimary: 'primary',
     });
     const data = await politeFetch(`${COMMONS_API}?${params}`);
-    const items = (data?.query?.geosearch || [])
+    // Jawaban tanpa daftar geosearch (galat API / dibatasi) tidak boleh di-cache sebagai "ubin kosong"
+    if (!data || data.error || !Array.isArray(data.query?.geosearch)) {
+      throw new Error(`Commons geosearch: jawaban tidak valid ${String(data?.error?.code || data?.error?.info || '').slice(0, 80)}`.trim());
+    }
+    const items = data.query.geosearch
       .filter((g) => /\.(jpe?g|png|webp)$/i.test(g.title || ''))
       .map((g) => ({ title: g.title, lat: g.lat, lng: g.lon }));
-    cache.set(key, items, TILE_TTL);
+    // Ubin kosong hanya disimpan sebentar: di pusat kota hampir pasti ada foto, jadi kosong = mencurigakan
+    cache.set(key, items, items.length ? TILE_TTL : 3600);
     return items;
   })();
   tilePending.set(key, job);
@@ -313,7 +318,10 @@ async function fileInfos(titles) {
       iiurlwidth: String(THUMB_WIDTH),
     });
     const data = await politeFetch(`${COMMONS_API}?${params}`);
-    for (const page of data?.query?.pages || []) {
+    if (!data || data.error || !Array.isArray(data.query?.pages)) {
+      throw new Error(`Commons imageinfo: jawaban tidak valid ${String(data?.error?.code || data?.error?.info || '').slice(0, 80)}`.trim());
+    }
+    for (const page of data.query.pages) {
       const photo = photoFromImageInfo(page, 'commons');
       cache.set(`photo:file:v1:${page.title}`, { photo }, FILE_TTL);
       out.set(page.title, photo);
@@ -428,7 +436,7 @@ function cacheKey(placeId, hints) {
     Number.isFinite(lat) ? lat.toFixed(4) : '',
     Number.isFinite(lng) ? lng.toFixed(4) : '',
   ].join('|');
-  return `photo:v5:${placeId}:${ident}`;
+  return `photo:v6:${placeId}:${ident}`;
 }
 
 const pending = new Map();

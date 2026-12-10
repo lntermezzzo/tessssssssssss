@@ -29,24 +29,24 @@ const now = Math.floor(Date.now() / 1000);
 if (cmd === 'export') {
   const rows = db
     .prepare(
-      "SELECT key, payload FROM api_cache WHERE (key LIKE 'photo:v5:%' OR key LIKE 'photo:tile:%' OR key LIKE 'photo:file:%') AND expires_at > ?"
+      "SELECT key, payload FROM api_cache WHERE (key LIKE 'photo:v6:%' OR key LIKE 'photo:tile:%' OR key LIKE 'photo:file:%') AND expires_at > ?"
     )
     .all(now);
   const keep = [];
   for (const r of rows) {
     let v;
     try { v = JSON.parse(r.payload); } catch { continue; }
-    if (r.key.startsWith('photo:v5:') && (v.errors || []).length) continue; // hasil gagal sementara
+    if (r.key.startsWith('photo:v6:') && (v.errors || []).length) continue; // hasil gagal sementara
     keep.push({ key: r.key, value: v });
   }
   // Batasi jumlah tempat (--max): utamakan yang berfoto
-  const isPlace = (r) => r.key.startsWith('photo:v5:');
+  const isPlace = (r) => r.key.startsWith('photo:v6:');
   const places = keep.filter(isPlace).sort((a, b) => Number(Boolean(b.value.photo)) - Number(Boolean(a.value.photo)));
   const chosen = new Set(places.slice(0, MAX).map((r) => r.key));
   const rowsOut = keep.filter((r) => !isPlace(r) || chosen.has(r.key));
   fs.writeFileSync(file, zlib.gzipSync(JSON.stringify({ exported_at: new Date().toISOString(), rows: rowsOut })));
   keep.length = 0; keep.push(...rowsOut);
-  const found = keep.filter((r) => r.key.startsWith('photo:v5:') && r.value.photo).length;
+  const found = keep.filter((r) => r.key.startsWith('photo:v6:') && r.value.photo).length;
   console.log(`diekspor ${keep.length} baris (${keep.filter(isPlace).length} tempat, ${found} berfoto) -> ${file} (${fs.statSync(file).size} byte)`);
 } else {
   const data = JSON.parse(zlib.gunzipSync(fs.readFileSync(file)).toString('utf8'));
@@ -57,7 +57,7 @@ if (cmd === 'export') {
   let n = 0;
   db.transaction(() => {
     for (const { key, value } of data.rows) {
-      const ttl = key.startsWith('photo:v5:')
+      const ttl = key.startsWith('photo:v6:')
         ? value.photo ? 14 * DAY : 3 * DAY
         : key.startsWith('photo:tile:') ? 7 * DAY : 30 * DAY;
       up.run(key, JSON.stringify(value), now + ttl, now);

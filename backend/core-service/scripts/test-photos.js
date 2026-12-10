@@ -51,6 +51,7 @@ let failWikidata = false;
 let tileItems = []; // isi indeks ubin: { title, lat, lon }
 const noCredit = new Set();
 let rateLimited = false;
+let badTile = false; // Commons membalas 200 tapi berisi galat API, bukan daftar geosearch
 
 /** Titik sejauh `m` meter ke utara dari ITB. */
 const north = (m) => ({ lat: ITB.lat + m / 111320, lon: ITB.lng });
@@ -74,6 +75,7 @@ global.fetch = async (input, init) => {
   if (u.host === 'commons.wikimedia.org') {
     if (rateLimited) return json({ error: { code: 'ratelimited' } }, 429);
     if (u.searchParams.get('list') === 'geosearch') {
+      if (badTile) return json({ error: { code: 'internal_api_error', info: 'sibuk' } });
       return json({ query: { geosearch: tileItems.map((it, i) => ({ pageid: i + 1, ns: 6, ...it })) } });
     }
     const pages = u.searchParams.get('titles').split('|').map((title) => {
@@ -225,6 +227,19 @@ async function t(name, fn) {
     setTile([{ title: 'File:Braga Permai.jpg', ...north(30) }]);
     const r = await photos.resolvePhoto('n15', { ...ITB, name: 'Braga Citywalk', category: 'belanja' });
     assert.notStrictEqual(r.photo && r.photo.source, 'commons_name');
+  });
+
+  await t('jawaban geosearch berisi galat tidak di-cache sebagai "ubin kosong"', async () => {
+    setTile([{ title: 'File:Braga City Walk (1).jpg', ...north(40) }]);
+    badTile = true;
+    const bad = await photos.resolvePhoto('n16', { ...ITB, name: 'Braga Citywalk', category: 'belanja' });
+    assert.strictEqual(bad.photo, null);
+    assert.ok(bad.errors.length > 0, 'galat harus terlihat');
+    badTile = false;
+    photos._resetCooldown();
+    db.prepare("DELETE FROM api_cache WHERE key LIKE 'photo:v6:%'").run(); // abaikan cache hasil gagal 10 menit
+    const ok = await photos.resolvePhoto('n16', { ...ITB, name: 'Braga Citywalk', category: 'belanja' });
+    assert.strictEqual(ok.photo.source, 'commons_name', 'ubin harus diambil ulang setelah galat');
   });
 
   await t('nama cocok tapi foto > 150 m -> bukan foto tempat, hanya "foto sekitar"', async () => {
