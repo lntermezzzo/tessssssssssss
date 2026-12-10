@@ -43,7 +43,7 @@ export default function BusAccessCard({ origin, destination }) {
   const occupancyLabel = occupancy?.category ? occupancy.category[0].toUpperCase() + occupancy.category.slice(1) : null;
   const occupancySummary = [occupancyLabel, Number.isFinite(occupancy?.percentage) ? Math.round(occupancy.percentage) + '%' : null]
     .filter(Boolean).join(' · ');
-  const unavailable = !hasCoords ? 'Pilih lokasi asal untuk mencari akses bus.'
+  const unavailable = !hasCoords ? 'Cari lokasi asal untuk mencari akses bus.'
     : !journey && !stops.loading && !stops.error ? 'Belum ada rute langsung dengan halte terdekat.' : null;
 
   return <View style={[styles.panel, local.panel]}>

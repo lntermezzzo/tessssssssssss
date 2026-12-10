@@ -4,7 +4,7 @@
  * Dipakai untuk menyiapkan foto di laptop (internet bebas) lalu memasukkannya
  * ke STB yang sering kena batas laju Wikimedia.
  *
- *   node scripts/photo-cache.js export berkas.json.gz
+ *   node scripts/photo-cache.js export berkas.json.gz [--max 400]
  *   node scripts/photo-cache.js import berkas.json.gz
  *
  * Yang diekspor: hasil foto yang valid (tanpa error), indeks ubin, info berkas.
@@ -14,7 +14,10 @@ const fs = require('fs');
 const zlib = require('zlib');
 const db = require('../src/db');
 
-const [cmd, file] = process.argv.slice(2);
+const args = process.argv.slice(2);
+const maxIdx = args.indexOf('--max');
+const MAX = maxIdx >= 0 ? Number(args.splice(maxIdx, 2)[1]) : Infinity;
+const [cmd, file] = args;
 if (!['export', 'import'].includes(cmd) || !file) {
   console.error('Pemakaian: node scripts/photo-cache.js export|import berkas.json.gz');
   process.exit(2);
@@ -36,9 +39,15 @@ if (cmd === 'export') {
     if (r.key.startsWith('photo:v4:') && (v.errors || []).length) continue; // hasil gagal sementara
     keep.push({ key: r.key, value: v });
   }
-  fs.writeFileSync(file, zlib.gzipSync(JSON.stringify({ exported_at: new Date().toISOString(), rows: keep })));
+  // Batasi jumlah tempat (--max): utamakan yang berfoto
+  const isPlace = (r) => r.key.startsWith('photo:v4:');
+  const places = keep.filter(isPlace).sort((a, b) => Number(Boolean(b.value.photo)) - Number(Boolean(a.value.photo)));
+  const chosen = new Set(places.slice(0, MAX).map((r) => r.key));
+  const rowsOut = keep.filter((r) => !isPlace(r) || chosen.has(r.key));
+  fs.writeFileSync(file, zlib.gzipSync(JSON.stringify({ exported_at: new Date().toISOString(), rows: rowsOut })));
+  keep.length = 0; keep.push(...rowsOut);
   const found = keep.filter((r) => r.key.startsWith('photo:v4:') && r.value.photo).length;
-  console.log(`diekspor ${keep.length} baris (${found} tempat berfoto) -> ${file} (${fs.statSync(file).size} byte)`);
+  console.log(`diekspor ${keep.length} baris (${keep.filter(isPlace).length} tempat, ${found} berfoto) -> ${file} (${fs.statSync(file).size} byte)`);
 } else {
   const data = JSON.parse(zlib.gunzipSync(fs.readFileSync(file)).toString('utf8'));
   const up = db.prepare(

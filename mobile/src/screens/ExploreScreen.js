@@ -79,7 +79,7 @@ export default function ExploreScreen({ navigation }) {
         <Pressable onPress={() => setPicker(true)} accessibilityRole="button" accessibilityLabel="Ubah lokasi" style={[styles.row, { flex: 1 }]}>
           <Icon name="pin" />
           <Txt color={COLORS.background} kind="strong" size={16} numberOfLines={1} style={{ flexShrink: 1 }}>
-            {data?.location?.label || 'Pilih lokasi'}
+            {data?.location?.label || 'Cari lokasi'}
           </Txt>
           <Icon name="down" size={14} />
         </Pressable>

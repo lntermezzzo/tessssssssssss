@@ -30,17 +30,17 @@ export default function LocationPicker({ onClose }) {
 
   return <Modal visible animationType="slide" onRequestClose={onClose}>
     <SafeAreaView style={styles.page}>
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 24, gap: 12 }}>
-        <Txt kind="heading" size={28}>Pilih Lokasi</Txt>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 28, paddingTop: 32, paddingBottom: 40, gap: 16 }}>
+        <Txt kind="heading" size={28} style={{ marginBottom: 4 }}>Cari Lokasi</Txt>
         {locationError ? <Txt>{locationError}</Txt> : null}
         <Button title="Gunakan lokasi saat ini" icon="find" variant="secondary" busy={locationBusy}
-          onPress={async () => { if (await locate()) onClose(); }} />
+          style={{ minHeight: 52 }} onPress={async () => { if (await locate()) onClose(); }} />
         <Input label="Cari nama kota" placeholder="Contoh: Bandung" value={query} onChangeText={setQuery} onSubmitEditing={search} returnKeyType="search" />
-        <Button title="Cari Kota" busy={searching} onPress={search} />
+        <Button title="Cari Kota" busy={searching} style={{ minHeight: 52 }} onPress={search} />
         <Notice message={error || (results?.length === 0 ? 'Kota tidak ditemukan.' : null)} />
-        {results?.map((city, index) => <Button key={city.lat + ':' + city.lng + ':' + index} variant="secondary"
+        {results?.map((city, index) => <Button key={city.lat + ':' + city.lng + ':' + index} variant="secondary" style={{ minHeight: 52, paddingVertical: 14, paddingHorizontal: 20 }}
           title={city.display_name || city.label || city.city} onPress={() => { chooseCity(city); onClose(); }} />)}
-        <View style={{ marginTop: 8 }}><Button title="Kembali" variant="secondary" onPress={onClose} /></View>
+        <View style={{ marginTop: 12 }}><Button title="Kembali" variant="secondary" style={{ minHeight: 52 }} onPress={onClose} /></View>
       </ScrollView>
     </SafeAreaView>
   </Modal>;
