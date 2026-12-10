@@ -208,6 +208,25 @@ async function t(name, fn) {
     assert.ok(!calls.some((c) => c.includes('generator=search')), 'tidak boleh memakai CirrusSearch');
   });
 
+  await t('ejaan digabung/dipisah (Citywalk = City Walk) cocok -> commons_name', async () => {
+    setTile([{ title: 'File:Braga City Walk malam.jpg', ...north(40) }]);
+    const r = await photos.resolvePhoto('n13', { ...ITB, name: 'Braga Citywalk', category: 'belanja' });
+    assert.strictEqual(r.photo.source, 'commons_name');
+    assert.match(r.photo.title, /City Walk/);
+  });
+
+  await t('nama alternatif (alt_name) ikut dicocokkan', async () => {
+    setTile([{ title: 'File:Gedung Sate Bandung.jpg', ...north(30) }]);
+    const r = await photos.resolvePhoto('n14', { ...ITB, name: 'Kantor Gubernur', alt_names: ['Gedung Sate'], category: 'budaya' });
+    assert.strictEqual(r.photo.source, 'commons_name');
+  });
+
+  await t('nama mirip tapi beda tempat tidak dianggap cocok', async () => {
+    setTile([{ title: 'File:Braga Permai.jpg', ...north(30) }]);
+    const r = await photos.resolvePhoto('n15', { ...ITB, name: 'Braga Citywalk', category: 'belanja' });
+    assert.notStrictEqual(r.photo && r.photo.source, 'commons_name');
+  });
+
   await t('nama cocok tapi foto > 150 m -> bukan foto tempat, hanya "foto sekitar"', async () => {
     setTile([{ title: 'File:Museum Geologi.jpg', ...north(400) }]);
     const r = await photos.resolvePhoto('n12', { ...ITB, name: 'Museum Geologi', category: 'budaya' });

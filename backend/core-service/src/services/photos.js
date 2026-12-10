@@ -334,15 +334,35 @@ async function nearbyFiles(hints, maxDist) {
     .sort((a, b) => a.d - b.d);
 }
 
-/** Foto Commons yang judulnya memuat semua kata nama tempat, <= 150 m. */
+/** Nama utama + nama alternatif (alt_name dll.), tiap nama minimal 2 kata. */
+function nameForms(hints) {
+  const raw = [hints.name, ...(Array.isArray(hints.alt_names) ? hints.alt_names : [])];
+  const seen = new Set();
+  const forms = [];
+  for (const n of raw) {
+    const ws = [...new Set(words(n).filter((w) => w.length >= 2))];
+    if (ws.length < 2) continue;
+    const compact = words(n).join('');
+    if (seen.has(compact)) continue;
+    seen.add(compact);
+    forms.push({ words: ws, compact });
+  }
+  return forms;
+}
+
+/** Judul berkas cocok dengan nama: semua kata ada, atau ejaan digabung sama (Citywalk = City Walk). */
+function titleMatchesName(title, form) {
+  const tw = words(title.replace(/^File:/i, ''));
+  if (form.words.every((w) => tw.includes(w))) return true;
+  return form.compact.length >= 8 && tw.join('').includes(form.compact);
+}
+
+/** Foto Commons yang judulnya cocok dengan nama (atau nama alternatif) tempat, <= 150 m. */
 async function fromCommonsName(hints) {
-  const nameWords = [...new Set(words(hints.name).filter((w) => w.length >= 2))];
-  if (nameWords.length < 2) return null;
+  const forms = nameForms(hints);
+  if (!forms.length) return null;
   const candidates = (await nearbyFiles(hints, NAME_MATCH_RADIUS))
-    .filter((it) => {
-      const titleWords = new Set(words(it.title.replace(/^File:/i, '')));
-      return nameWords.every((w) => titleWords.has(w));
-    })
+    .filter((it) => forms.some((f) => titleMatchesName(it.title, f)))
     .slice(0, 5);
   if (!candidates.length) return null;
   const infos = await fileInfos(candidates.map((c) => c.title));
@@ -400,6 +420,7 @@ function cacheKey(placeId, hints) {
   const lng = Number(hints.lng);
   const ident = [
     String(hints.name || '').toLowerCase().slice(0, 80),
+    (hints.alt_names || []).join(';').toLowerCase().slice(0, 120),
     hints.wikidata || '',
     hints.wikipedia || '',
     hints.image || '',
@@ -407,7 +428,7 @@ function cacheKey(placeId, hints) {
     Number.isFinite(lat) ? lat.toFixed(4) : '',
     Number.isFinite(lng) ? lng.toFixed(4) : '',
   ].join('|');
-  return `photo:v4:${placeId}:${ident}`;
+  return `photo:v5:${placeId}:${ident}`;
 }
 
 const pending = new Map();

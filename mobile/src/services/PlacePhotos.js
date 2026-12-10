@@ -48,6 +48,7 @@ export async function loadPlacePhoto(place, { token } = {}) {
       category: place.category,
       wikidata: place.wikidata || place.raw_tags?.wikidata,
       wikipedia: place.wikipedia || place.raw_tags?.wikipedia,
+      alt_name: [place.raw_tags?.alt_name, place.raw_tags?.old_name, place.raw_tags?.official_name, place.raw_tags?.['name:en']].filter(Boolean).join(';') || undefined,
     } : {}),
   };
 

@@ -99,6 +99,18 @@ router.get('/categories', (_req, res) => {
   });
 });
 
+/** alt_name OSM dipisah ';' -> daftar nama unik (maks 4, tiap nama <= 80 huruf). */
+function altNames(...values) {
+  const out = [];
+  for (const v of values) {
+    for (const part of String(v || '').split(';')) {
+      const n = part.trim().slice(0, 80);
+      if (n && !out.includes(n)) out.push(n);
+    }
+  }
+  return out.slice(0, 4);
+}
+
 /**
  * GET /api/places/:id/photo
  *   ?lat=&lng=&name=&category=&wikidata=&wikipedia=   (opsional, petunjuk dari /nearby)
@@ -132,6 +144,7 @@ router.get(
           lat,
           lng,
           name: str(q.name, 120),
+          alt_names: altNames(str(q.alt_name, 300)),
           category: str(q.category, 20),
           wikidata: str(q.wikidata, 20),
           wikipedia: str(q.wikipedia),
@@ -146,6 +159,7 @@ router.get(
           lat: place.lat,
           lng: place.lng,
           name: place.name,
+          alt_names: altNames(tags.alt_name, tags.old_name, tags.official_name, tags['name:en']),
           category: place.category,
           wikidata: tags.wikidata,
           wikipedia: tags.wikipedia,
