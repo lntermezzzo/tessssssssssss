@@ -166,6 +166,7 @@ router.get(
           source: result.photo ? result.photo.source : 'placeholder',
           sources_checked: result.tried,
           degraded: result.errors.length > 0,
+          errors: result.errors.map((e) => String(e).slice(0, 160)),
           attribution:
             'Foto dari Wikimedia Commons / Wikipedia / OpenStreetMap; lisensi mengikuti masing-masing berkas.',
         },

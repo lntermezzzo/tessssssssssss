@@ -250,6 +250,9 @@ async function t(name, fn) {
     const r2 = await photos.resolvePhoto('n21', { ...ITB, wikidata: 'Q1', category: 'budaya' });
     assert.strictEqual(r2.photo, null);
     assert.strictEqual(calls.length, 0, calls.join());
+    const row = db.prepare('SELECT expires_at - created_at AS ttl FROM api_cache WHERE key = ?')
+      .get(photos.cacheKey('n20', { ...ITB, category: 'kuliner' }));
+    assert.ok(row.ttl <= 60, `ttl ${row.ttl} harus <= 60 s saat kena 429`);
     photos._resetCooldown();
   });
 

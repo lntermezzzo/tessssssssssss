@@ -443,7 +443,9 @@ async function resolvePhoto(placeId, hints = {}) {
       errors,
       fetched_at: new Date().toISOString(),
     };
-    const ttl = photo ? TTL_FOUND : errors.length ? TTL_ERROR : TTL_EMPTY;
+    // Kena batas laju Wikimedia: simpan sebentar saja agar segera dicoba lagi setelah jeda
+    const throttled = errors.some((e) => e.includes('membatasi') || /\b429\b/.test(e));
+    const ttl = photo ? TTL_FOUND : throttled ? 60 : errors.length ? TTL_ERROR : TTL_EMPTY;
     cache.set(key, value, ttl);
     return { ...value, cached: false };
   })();
