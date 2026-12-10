@@ -16,9 +16,15 @@ npm start
 
 Aplikasi memakai `https://sabeb.stei.fun/api` secara bawaan. Untuk memakai server lain, salin `.env.example` menjadi `.env`, ubah `EXPO_PUBLIC_API_URL`, lalu mulai ulang Expo. Nilai variabel tersebut terlihat oleh klien.
 
+## Pratinjau foto Jelajah
+
+Atur `PHOTO_MODE` di `backend/.env`. Gunakan `strict` untuk foto destinasi saja, `geo` untuk menambahkan `commons_geo`, atau `nearby` untuk menambahkan `commons_geo` dan `commons_nearby`. Bawaan server adalah `nearby`. Foto berdasarkan koordinat dengan kredit lengkap hanya ditampilkan di kartu Jelajah dengan label **Foto sekitar**. Jika server belum mengirim izin pratinjau, aplikasi hanya menampilkan foto destinasi.
+
+Buat ulang kontainer `core-service` setelah mengubah pengaturan, lalu buka ulang aplikasi agar kartu mengambil izin terbaru.
+
 ## Cadangan foto Google Maps
 
-Kartu Jelajah yang diperbesar dan Detail Destinasi dapat memuat foto Google Maps saat sumber yang sudah ada tidak menemukan foto tempat tersebut. Foto diminta melalui `GET /api/app/places/:id/google-photos` dengan sesi Delight Travel. API foto untuk kelompok mitra tetap di `GET /api/places/:id/photo`.
+Kartu Jelajah yang diperbesar dan Detail Destinasi dapat memuat foto Google Maps saat sumber yang sudah ada tidak menemukan foto tempat tersebut. Foto diminta melalui `GET /api/app/places/:id/google-photos` dengan sesi Delight Travel, maksimal 10 permintaan per menit per pengguna. Daftar kartu ringkas tidak memanggil Google. URL dan gambar Google tidak disimpan dalam cache hasil foto. API foto untuk kelompok mitra tetap di `GET /api/places/:id/photo`.
 
 Untuk mengaktifkannya, aktifkan Places API (New) di proyek Google Cloud dan isi `GOOGLE_PLACES_API_KEY` di `backend/.env` pada server. Gunakan key server yang dibatasi ke Places API. Biarkan kosong untuk memakai alur foto yang sudah ada. Sebelum penggunaan produksi, siapkan billing, syarat penggunaan, dan kebijakan privasi aplikasi sesuai [kebijakan Places API](https://developers.google.com/maps/documentation/places/web-service/policies).
 

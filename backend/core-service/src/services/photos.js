@@ -355,7 +355,7 @@ async function fromCommonsName(hints) {
 
 /**
  * Dari indeks ubin:
- *  - foto terdekat <= 50 m (150 m untuk area)  -> commons_geo (dianggap foto tempat itu)
+ *  - foto terdekat <= 50 m (150 m untuk area)  -> commons_geo (kecocokan koordinat)
  *  - kalau tidak ada, foto terdekat <= 450 m    -> commons_nearby, nearby=true
  */
 async function fromCommonsGeo(hints, placeId) {
@@ -381,6 +381,14 @@ const SOURCES = [
   ['commons_name', fromCommonsName],
   ['commons_geo', fromCommonsGeo],
 ];
+
+/** Izin pratinjau Jelajah untuk foto yang hanya dicocokkan dari koordinat. */
+function allowPhotoPreview(photo) {
+  const mode = (process.env.PHOTO_MODE || 'nearby').trim().toLowerCase();
+  if (!photo?.url || !hasCredits(photo)) return false;
+  if (photo.source === 'commons_geo') return mode === 'geo' || mode === 'nearby';
+  return photo.source === 'commons_nearby' && mode === 'nearby';
+}
 
 /* ------------------------------------------------------------------ */
 /* API modul                                                           */
@@ -460,6 +468,7 @@ async function resolvePhoto(placeId, hints = {}) {
 
 module.exports = {
   resolvePhoto,
+  allowPhotoPreview,
   placeholderFor,
   PLACEHOLDERS,
   cacheKey,

@@ -287,6 +287,35 @@ async function t(name, fn) {
     assert.strictEqual(r.body.placeholder.category, 'budaya');
   });
 
+  await t('PHOTO_MODE mengatur izin kartu tanpa mengganti foto yang di-cache atau respons mitra', async () => {
+    const query = `?lat=${ITB.lat}&lng=${ITB.lng}&category=kuliner`;
+    setTile([{ title: 'File:Parkiran.jpg', ...north(20) }]);
+    const geoPath = '/places/n701/photo' + query;
+    process.env.PHOTO_MODE = 'strict';
+    const strict = await hit(geoPath + '&preview=1');
+    assert.strictEqual(strict.body.photo.source, 'commons_geo');
+    assert.strictEqual(strict.body.meta.preview_allowed, false);
+    process.env.PHOTO_MODE = 'geo';
+    const geo = await hit(geoPath + '&preview=1');
+    assert.strictEqual(geo.body.meta.cached, true);
+    assert.strictEqual(geo.body.meta.preview_allowed, true);
+
+    setTile([{ title: 'File:Jalan.jpg', ...north(150) }]);
+    const nearbyPath = '/places/n702/photo' + query;
+    const geoOnly = await hit(nearbyPath + '&preview=1');
+    assert.strictEqual(geoOnly.body.photo.source, 'commons_nearby');
+    assert.strictEqual(geoOnly.body.meta.preview_allowed, false);
+    process.env.PHOTO_MODE = 'nearby';
+    const nearby = await hit(nearbyPath + '&preview=1');
+    assert.strictEqual(nearby.body.meta.preview_allowed, true);
+    const partner = await hit(nearbyPath);
+    assert.deepStrictEqual(partner.body.photo, nearby.body.photo);
+    assert.strictEqual(partner.body.meta.preview_allowed, undefined);
+
+    const noCredit = { ...strict.body.photo, credit: null };
+    assert.strictEqual(photos.allowPhotoPreview(noCredit), false);
+  });
+
   await t('place_id tidak valid -> 400, di luar Bandung -> 422', async () => {
     assert.strictEqual((await hit('/places/abc/photo')).status, 400);
     const out = await hit('/places/n1/photo?lat=-6.2088&lng=106.8456');
