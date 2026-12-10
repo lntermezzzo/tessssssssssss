@@ -1,0 +1,55 @@
+# Menjalankan seluruh sistem di laptop (Docker Desktop), dari folder TST:
+#   docker compose -f docker-compose.local.yml up -d --build
+#
+#   http://localhost:8080/api/docs   DELIGHT TRAVEL (core-service lewat gateway Nginx)
+#   http://localhost:4000/docs       delight-connect (layanan integrasi, DI LUAR STB)
+#
+# Batas sumber daya sama dengan di STB supaya perilakunya mirip.
+
+services:
+  core-service:
+    build: ./backend/core-service
+    container_name: dt-local-core
+    restart: unless-stopped
+    env_file: ./backend/.env
+    mem_limit: 384m
+    cpus: 0.6
+    volumes:
+      - ./backend/core-service/data:/app/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+
+  gateway:
+    image: nginx:1.28-alpine
+    container_name: dt-local-gateway
+    restart: unless-stopped
+    ports:
+      - "8080:80"            # 8080 di laptop, karena 80 sering dipakai aplikasi lain di Windows
+    mem_limit: 64m
+    cpus: 0.2
+    volumes:
+      - ./backend/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - core-service
+
+  delight-connect:
+    build: ./delight-connect
+    container_name: dt-local-connect
+    restart: unless-stopped
+    env_file: ./delight-connect/.env
+    environment:
+      # Di jaringan docker, core-service bisa dipanggil langsung tanpa gateway.
+      # Hapus baris ini bila ingin memakai API publik https://sabeb.stei.fun/api.
+      DELIGHT_BASE: http://core-service:3000
+    ports:
+      - "4000:4000"
+    mem_limit: 128m
+    cpus: 0.3
+    volumes:
+      - ./delight-connect/logs:/app/logs
+    depends_on:
+      - core-service

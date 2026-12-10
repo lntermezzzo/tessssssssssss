@@ -1,0 +1,545 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "delight-connect — Layanan Integrasi DELIGHT TRAVEL",
+    "version": "1.0.0",
+    "description": "Layanan integrasi kelompok sabeb (K01) untuk Tugas 3 TST. Menggabungkan tiga API menjadi fitur **Cara ke Sana**:\n\n- **DELIGHT TRAVEL** (kelompok sabeb): koordinat destinasi dari OpenStreetMap, cuaca di tujuan\n- **Bis.In** (k01-BisIn): halte terdekat, bus yang akan tiba, okupansi\n- **OnTime** (k01-Duo trio): jam berangkat terbaik, laporan macet/banjir\n\nSetiap panggilan ke mitra memakai timeout, retry 1x untuk 5xx/429, cache, data stale bila sumber mati, dan circuit breaker (3 gagal beruntun → dilewati 60 detik). Bila satu mitra gagal, bagiannya diberi `status` dan pesan; bagian lain tetap dikirim dan `degraded` bernilai true.\n\nDijalankan di luar STB."
+  },
+  "servers": [
+    {
+      "url": "http://localhost:4000",
+      "description": "Lokal (laptop)"
+    }
+  ],
+  "tags": [
+    {
+      "name": "Integrasi"
+    },
+    {
+      "name": "Meta"
+    }
+  ],
+  "paths": {
+    "/trip-advice": {
+      "get": {
+        "tags": [
+          "Integrasi"
+        ],
+        "summary": "Cara ke Sana: gabungan DELIGHT + Bis.In + OnTime",
+        "parameters": [
+          {
+            "name": "from_lat",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number"
+            },
+            "example": -6.8915
+          },
+          {
+            "name": "from_lng",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number"
+            },
+            "example": 107.6107
+          },
+          {
+            "name": "place_id",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "ID destinasi DELIGHT (n123/w123/r123). Wajib bila to_lat/to_lng tidak dikirim."
+          },
+          {
+            "name": "to_lat",
+            "in": "query",
+            "schema": {
+              "type": "number"
+            },
+            "description": "Cadangan bila DELIGHT tidak bisa dihubungi atau tujuan bukan destinasi DELIGHT"
+          },
+          {
+            "name": "to_lng",
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "to_name",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "vehicle",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "motorcycle",
+                "car"
+              ],
+              "default": "motorcycle"
+            }
+          },
+          {
+            "name": "arrive_at",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Target tiba, ISO 8601 dengan zona waktu, maksimal 7 hari ke depan. Bawaan: 60 menit lagi dibulatkan ke 15 menit.",
+            "example": "2026-12-10T10:00:00+07:00"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Saran perjalanan; cek degraded dan sources untuk status tiap mitra",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "summary": {
+                      "type": "string",
+                      "example": "Menurut OnTime, berangkat 09:30 WIB untuk tiba di Museum Geologi Bandung. Atau naik bus C (D 7202 EF) dari halte Dago Simpang, tiba 4 menit lagi, okupansi lengang."
+                    },
+                    "destination": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "category": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "lat": {
+                          "type": "number"
+                        },
+                        "lng": {
+                          "type": "number"
+                        },
+                        "source": {
+                          "type": "string",
+                          "enum": [
+                            "delight",
+                            "query"
+                          ]
+                        }
+                      }
+                    },
+                    "departure": {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "ok",
+                            "estimated"
+                          ]
+                        },
+                        "source": {
+                          "type": "string",
+                          "enum": [
+                            "ontime",
+                            "estimate"
+                          ]
+                        },
+                        "target_arrival": {
+                          "type": "string"
+                        },
+                        "recommended": {
+                          "type": "object",
+                          "properties": {
+                            "departure": {
+                              "type": "string"
+                            },
+                            "departure_wib": {
+                              "type": "string",
+                              "example": "09:30"
+                            },
+                            "duration_minutes": {
+                              "type": "integer"
+                            },
+                            "confidence": {
+                              "type": "string"
+                            },
+                            "meets_target": {
+                              "type": "boolean"
+                            },
+                            "source": {
+                              "type": "string"
+                            }
+                          }
+                        },
+                        "fastest": {
+                          "type": "object",
+                          "properties": {
+                            "departure": {
+                              "type": "string"
+                            },
+                            "departure_wib": {
+                              "type": "string",
+                              "example": "09:30"
+                            },
+                            "duration_minutes": {
+                              "type": "integer"
+                            },
+                            "confidence": {
+                              "type": "string"
+                            },
+                            "meets_target": {
+                              "type": "boolean"
+                            },
+                            "source": {
+                              "type": "string"
+                            }
+                          }
+                        },
+                        "slots": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "departure": {
+                                "type": "string"
+                              },
+                              "departure_wib": {
+                                "type": "string",
+                                "example": "09:30"
+                              },
+                              "duration_minutes": {
+                                "type": "integer"
+                              },
+                              "confidence": {
+                                "type": "string"
+                              },
+                              "meets_target": {
+                                "type": "boolean"
+                              },
+                              "source": {
+                                "type": "string"
+                              }
+                            }
+                          }
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "bus": {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "ok",
+                            "too_far",
+                            "same_stop",
+                            "arrivals_unavailable",
+                            "unavailable"
+                          ]
+                        },
+                        "origin_stop": {
+                          "type": "object"
+                        },
+                        "destination_stop": {
+                          "type": "object"
+                        },
+                        "direct_route": {
+                          "type": [
+                            "object",
+                            "null"
+                          ]
+                        },
+                        "arrivals": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "plate": {
+                                "type": "string"
+                              },
+                              "route_code": {
+                                "type": "string"
+                              },
+                              "eta_minutes": {
+                                "type": "integer"
+                              },
+                              "occupancy_pct": {
+                                "type": "number"
+                              },
+                              "occupancy_category": {
+                                "type": "string"
+                              },
+                              "goes_to_destination": {
+                                "type": "boolean"
+                              }
+                            }
+                          }
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "conditions": {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string"
+                        },
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "object"
+                          }
+                        },
+                        "warnings": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "weather": {
+                      "type": "object"
+                    },
+                    "degraded": {
+                      "type": "boolean"
+                    },
+                    "sources": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "object",
+                        "properties": {
+                          "ok": {
+                            "type": "boolean"
+                          },
+                          "cached": {
+                            "type": "boolean"
+                          },
+                          "stale": {
+                            "type": "boolean"
+                          },
+                          "error": {
+                            "type": "string",
+                            "description": "timeout | network | http | circuit_open | not_configured"
+                          },
+                          "status": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ]
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Parameter tidak valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "place_id tidak ditemukan di DELIGHT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Lebih dari 60 request/menit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "DELIGHT tidak bisa dihubungi dan tidak ada koordinat cadangan",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/stops/nearby": {
+      "get": {
+        "tags": [
+          "Integrasi"
+        ],
+        "summary": "Halte Bis.In terdekat dari satu titik",
+        "parameters": [
+          {
+            "name": "lat",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "lng",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "default": 3,
+              "maximum": 10
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Halte terurut jarak"
+          },
+          "400": {
+            "description": "Koordinat tidak valid"
+          },
+          "503": {
+            "description": "Bis.In tidak bisa dihubungi dan belum ada cache"
+          }
+        }
+      }
+    },
+    "/logs/recent": {
+      "get": {
+        "tags": [
+          "Meta"
+        ],
+        "summary": "Bukti pemanggilan ke API kelompok lain (tanpa key)",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "default": 50
+            }
+          },
+          {
+            "name": "service",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "delight",
+                "bisin",
+                "ontime"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ringkasan per layanan + daftar panggilan terbaru"
+          }
+        }
+      }
+    },
+    "/health": {
+      "get": {
+        "tags": [
+          "Meta"
+        ],
+        "summary": "Status layanan ini",
+        "responses": {
+          "200": {
+            "description": "ok"
+          }
+        }
+      }
+    },
+    "/health/deps": {
+      "get": {
+        "tags": [
+          "Meta"
+        ],
+        "summary": "Cek langsung ketiga API + kredensial terpasang + circuit breaker",
+        "responses": {
+          "200": {
+            "description": "Status per layanan"
+          }
+        }
+      }
+    }
+  }
+}

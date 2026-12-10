@@ -1,0 +1,25 @@
+{
+  "name": "delighttravel-core-service",
+  "version": "2.1.0",
+  "description": "Core microservice DELIGHT TRAVEL v2 - destinasi real-time dari OpenStreetMap + konteks cuaca Open-Meteo + rekomendasi berbasis survey (TUBES II3160 TST x II3140 PWAM, Kelompok sabeb K01)",
+  "main": "src/index.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js",
+    "smoke": "node scripts/smoke-test.js",
+    "test": "node scripts/test-pipeline.js && node scripts/test-keys.js && node scripts/test-geo.js && node scripts/test-photos.js",
+    "keys": "node scripts/keys.js"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "better-sqlite3": "^11.3.0",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.19.2",
+    "jsonwebtoken": "^9.0.2"
+  },
+  "license": "MIT"
+}

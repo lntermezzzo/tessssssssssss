@@ -1,0 +1,17 @@
+{
+  "name": "delight-connect",
+  "version": "1.0.0",
+  "description": "Layanan integrasi DELIGHT TRAVEL (kelompok sabeb K01): menggabungkan DELIGHT TRAVEL + Bis.In + OnTime menjadi satu fitur 'Cara ke Sana'. Dijalankan di luar STB.",
+  "main": "src/index.js",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.5",
+    "express": "^4.19.2"
+  },
+  "license": "MIT"
+}

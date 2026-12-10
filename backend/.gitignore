@@ -1,0 +1,5 @@
+.env
+node_modules/
+core-service/node_modules/
+core-service/data/*.db*
+*.log

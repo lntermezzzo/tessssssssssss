@@ -1,0 +1,44 @@
+services:
+  core-service:
+    build: ./core-service
+    container_name: delighttravel-core
+    restart: unless-stopped
+    env_file: .env            # rahasia, jangan di-commit ke GitHub
+    # Dinaikkan dari 256m (v1): v2 harus mem-parse respons JSON Overpass
+    # yang untuk area padat bisa beberapa MB.
+    mem_limit: 384m
+    cpus: 0.6
+    # Dasar angka: ukur dengan `docker stats --no-stream` saat cache dingin
+    # (request pertama ke area baru) dan `free -h` di STB, lalu catat di README.
+    volumes:
+      - ./core-service/data:/app/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+
+  gateway:
+    image: nginx:1.28-alpine
+    container_name: delighttravel-gateway
+    restart: unless-stopped
+    ports:
+      - "80:80"               # wajib 80: ingress rule tunnel asisten expect ini
+    mem_limit: 64m
+    cpus: 0.2
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - core-service
+
+# Catatan: tunnel TIDAK dijalankan lewat compose ini.
+# Akses publik https://sabeb.stei.fun ditangani oleh cloudflared yang
+# di-install sebagai service NATIVE di host STB (via apt), bukan container.
+#
+# Konvensi port di STB ini (jangan ditabrak):
+#   80    -> gateway ini
+#   1122  -> situs aaPanel
+#   41047 -> panel admin aaPanel
+#   8082  -> stb-web (praktikum KatalogKu)
+#   8090  -> stb-pocketbase (praktikum KatalogKu)

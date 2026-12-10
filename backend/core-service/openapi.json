@@ -1,0 +1,3609 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "DELIGHT TRAVEL API",
+    "version": "2.1.0",
+    "description": "Layanan destinasi wisata berbasis lokasi (tema Tourism & Culture Exchange, Tugas Besar II3160 TST x II3140 PWAM, kelompok sabeb / K01).\n\nKirim sepasang koordinat (lat, lng), dapatkan destinasi wisata real-time di sekitarnya beserta konteks lokasi dan cuaca. Data destinasi TIDAK disimpan manual — selalu diambil langsung dari OpenStreetMap (via Overpass API), sehingga terus berubah mengikuti data komunitas. Konteks lokasi (nama wilayah) dari Nominatim, dan cuaca dari Open-Meteo.\n\nKoordinat selalu dalam format desimal WGS84: `lat` (-90..90), `lng` (-180..180). Semua endpoint di bawah `/places` dan `/context` bersifat publik (tidak perlu akun) dan sengaja dibuat generik-lokasi, supaya kelompok lain (mis. aplikasi transportasi atau jadwal) bisa memakainya untuk tema apa pun, cukup dengan mengirim koordinat.\n\nRate limit: 60 request/menit per client (dihitung dari header `X-Client-Id`, atau dari IP kalau header tidak dikirim). Kirim header `X-Client-Id: <nama-kelompok-kamu>` supaya limit dihitung per kelompok.\n\nPanggilan pertama ke suatu area baru bisa makan waktu 3-10 detik (data diambil langsung dari OpenStreetMap). Panggilan berikutnya ke area yang sama dilayani dari cache (<100 ms).\n\n**API key kelompok mitra (v2.1).** Endpoint Places, Context, dan GET /recommendations menerima header `X-API-Key` (format `dt_…`). Key diterbitkan satu per kelompok oleh kelompok sabeb, disimpan ter-hash, punya scope (`places:read`, `context:read`, `recommendations:read`), dan dapat dicabut tanpa memengaruhi kelompok lain. Kelompok dengan key mendapat batas 120 request/menit; tanpa key 60 request/menit. Bila server memakai `PARTNER_KEY_REQUIRED=true`, request tanpa key atau login ditolak 401.",
+    "contact": {
+      "name": "Kelompok sabeb (K01) - Ahmad Rizal Fahmi & Daniel Benaya Toar Supaath"
+    }
+  },
+  "servers": [
+    {
+      "url": "https://sabeb.stei.fun/api",
+      "description": "Produksi (STB)"
+    },
+    {
+      "url": "http://localhost:3000",
+      "description": "Lokal (langsung ke core-service, tanpa gateway)"
+    }
+  ],
+  "tags": [
+    {
+      "name": "Meta",
+      "description": "Health check & kontrak API"
+    },
+    {
+      "name": "Auth",
+      "description": "Registrasi, login, profil"
+    },
+    {
+      "name": "Survey",
+      "description": "Onboarding preferensi tipe wisata"
+    },
+    {
+      "name": "Places",
+      "description": "Destinasi real-time dari OpenStreetMap - endpoint publik untuk integrasi lintas kelompok"
+    },
+    {
+      "name": "Context",
+      "description": "Lokasi & cuaca untuk satu titik koordinat - endpoint publik untuk integrasi lintas kelompok"
+    },
+    {
+      "name": "Recommendations",
+      "description": "Destinasi yang sudah diberi skor (preferensi + jarak + popularitas + cuaca)"
+    },
+    {
+      "name": "Saved",
+      "description": "Destinasi tersimpan (bookmark, tanpa tanggal)"
+    },
+    {
+      "name": "Plans",
+      "description": "Rencana kunjungan (dengan tanggal, dicocokkan dengan prakiraan cuaca)"
+    },
+    {
+      "name": "Partner",
+      "description": "API key kelompok mitra: cek key, kelola key (admin)."
+    }
+  ],
+  "security": [],
+  "paths": {
+    "/health": {
+      "get": {
+        "tags": [
+          "Meta"
+        ],
+        "summary": "Health check",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Layanan sehat",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database bermasalah",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/": {
+      "get": {
+        "tags": [
+          "Meta"
+        ],
+        "summary": "Kontrak API (self-documenting)",
+        "description": "Ringkasan layanan, sumber data eksternal, daftar endpoint publik & user, dan catatan integrasi untuk kelompok lain. Dibuat supaya kelompok lain tidak perlu minta dokumen manual.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Deskripsi layanan",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/register": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Registrasi akun baru",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "email",
+                  "password"
+                ],
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email"
+                  },
+                  "password": {
+                    "type": "string",
+                    "minLength": 6,
+                    "description": "Minimal 6 karakter"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Akun dibuat",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Email tidak valid / password terlalu pendek",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Email sudah terdaftar",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/login": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Login",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "email",
+                  "password"
+                ],
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email"
+                  },
+                  "password": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Login berhasil",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Email/password kosong",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Email atau password salah",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/me": {
+      "get": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Profil user yang sedang login",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Data user",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "user": {
+                      "$ref": "#/components/schemas/User"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Token tidak valid/tidak ada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/survey/questions": {
+      "get": {
+        "tags": [
+          "Survey"
+        ],
+        "summary": "Daftar pertanyaan onboarding",
+        "description": "Tidak perlu auth supaya app bisa prefetch sebelum registrasi selesai.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Daftar pertanyaan, kategori, dan tipe traveler",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "questions": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/SurveyQuestion"
+                      }
+                    },
+                    "categories": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/CategoryInfo"
+                      }
+                    },
+                    "traveler_types": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/TravelerType"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/survey/submit": {
+      "post": {
+        "tags": [
+          "Survey"
+        ],
+        "summary": "Submit jawaban survey onboarding",
+        "description": "Menghitung bobot preferensi 5 kategori dari jawaban, menandai user sudah onboarded.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "answers"
+                ],
+                "properties": {
+                  "answers": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "question_id",
+                        "option_id"
+                      ],
+                      "properties": {
+                        "question_id": {
+                          "type": "string",
+                          "example": "q1"
+                        },
+                        "option_id": {
+                          "type": "string",
+                          "example": "a"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Survey tersimpan",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    },
+                    "traveler_type": {
+                      "$ref": "#/components/schemas/TravelerType"
+                    },
+                    "preferences": {
+                      "$ref": "#/components/schemas/CategoryWeights"
+                    },
+                    "max_radius_m": {
+                      "type": "integer"
+                    },
+                    "questions_answered": {
+                      "type": "integer"
+                    },
+                    "next_step": {
+                      "type": "string",
+                      "example": "dashboard"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Jawaban kosong / tidak cocok",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Tidak ada token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/survey/result": {
+      "get": {
+        "tags": [
+          "Survey"
+        ],
+        "summary": "Hasil survey user yang sedang login",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Hasil survey",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "traveler_type": {
+                      "type": "string"
+                    },
+                    "max_radius_m": {
+                      "type": "integer"
+                    },
+                    "preferences": {
+                      "$ref": "#/components/schemas/CategoryWeights"
+                    },
+                    "updated_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Survey belum diisi",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/survey/preferences": {
+      "patch": {
+        "tags": [
+          "Survey"
+        ],
+        "summary": "Ubah bobot preferensi secara manual",
+        "description": "Dipakai misalnya saat user menggeser slider preferensi di layar Profil.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "preferences"
+                ],
+                "properties": {
+                  "preferences": {
+                    "$ref": "#/components/schemas/CategoryWeights"
+                  },
+                  "max_radius_m": {
+                    "type": "integer",
+                    "minimum": 500,
+                    "maximum": 50000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Preferensi diperbarui",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    },
+                    "preferences": {
+                      "$ref": "#/components/schemas/CategoryWeights"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Body tidak valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/places/nearby": {
+      "get": {
+        "tags": [
+          "Places"
+        ],
+        "summary": "Destinasi wisata real-time dalam radius tertentu",
+        "description": "Endpoint utama untuk integrasi lintas kelompok. Data diambil langsung dari OpenStreetMap/Overpass, bukan data manual.\n\nAkses: tanpa kredensial (mode opsional), `X-API-Key` dengan scope `places:read`, atau JWT pengguna.",
+        "security": [
+          {},
+          {
+            "PartnerKey": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "lat",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "format": "double"
+            },
+            "example": -6.8915
+          },
+          {
+            "name": "lng",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "format": "double"
+            },
+            "example": 107.6107
+          },
+          {
+            "name": "radius",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 5000,
+              "minimum": 200,
+              "maximum": 20000
+            },
+            "description": "Radius pencarian dalam meter"
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Filter kategori, pisahkan koma. Nilai valid: budaya, alam, kuliner, hiburan, belanja",
+            "example": "budaya,kuliner"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 50,
+              "minimum": 1,
+              "maximum": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Daftar destinasi, terdekat dulu",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NearbyResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Koordinat atau kategori tidak valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit terlampaui",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Semua mirror Overpass gagal dihubungi",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "X-API-Key tidak dikenal (invalid_api_key), atau tanpa kredensial saat key diwajibkan (api_key_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBasic"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Key dicabut (api_key_revoked) atau scope kurang (insufficient_scope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBasic"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/places/categories": {
+      "get": {
+        "tags": [
+          "Places"
+        ],
+        "summary": "Daftar kategori destinasi yang dikenal sistem",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Daftar kategori",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "categories": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/CategoryInfo"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/places/{id}": {
+      "get": {
+        "tags": [
+          "Places"
+        ],
+        "summary": "Detail satu destinasi",
+        "security": [
+          {},
+          {
+            "PartnerKey": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[nwr][0-9]+$"
+            },
+            "description": "Format n<osmid> / w<osmid> / r<osmid>, sesuai field id dari /places/nearby",
+            "example": "n123456"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Detail destinasi",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "place": {
+                      "$ref": "#/components/schemas/PlaceDetail"
+                    },
+                    "meta": {
+                      "type": "object",
+                      "properties": {
+                        "cached": {
+                          "type": "boolean"
+                        },
+                        "source": {
+                          "type": "string"
+                        },
+                        "attribution": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Format id tidak valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Destinasi tidak ditemukan di OpenStreetMap",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "X-API-Key tidak dikenal (invalid_api_key), atau tanpa kredensial saat key diwajibkan (api_key_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBasic"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Key dicabut (api_key_revoked) atau scope kurang (insufficient_scope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBasic"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Batas laju terlampaui",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBasic"
+                }
+              }
+            }
+          }
+        },
+        "description": "Akses: tanpa kredensial (mode opsional), `X-API-Key` dengan scope `places:read`, atau JWT pengguna."
+      }
+    },
+    "/places/{id}/photo": {
+      "get": {
+        "tags": [
+          "Places"
+        ],
+        "summary": "Foto destinasi dengan fallback",
+        "description": "Urutan sumber: tag OSM `image`/`wikimedia_commons` → Wikidata P18 → gambar utama Wikipedia → foto Wikimedia Commons bertanda geografis dalam radius 50 m (150 m untuk way/relation) → placeholder per kategori. `placeholder` selalu dikirim supaya aplikasi punya cadangan bila gambar gagal dimuat. Hasil di-cache SQLite (foto 14 hari, kosong 3 hari, sumber error 30 menit). Kirim `lat`/`lng` (dan `wikidata`, `wikipedia`, `category` dari /places/nearby) agar server tidak perlu memanggil Overpass. Kuota terpisah: 180 request/menit per klien. Akses: tanpa kredensial (mode opsional), `X-API-Key` dengan scope `places:read`, atau JWT pengguna.",
+        "security": [
+          {},
+          {
+            "PartnerKey": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[nwr][0-9]+$"
+            },
+            "description": "Format n<osmid> / w<osmid> / r<osmid>, sesuai field id dari /places/nearby",
+            "example": "n123456"
+          },
+          {
+            "name": "lat",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number"
+            },
+            "description": "Lintang destinasi (petunjuk)",
+            "example": -6.9025
+          },
+          {
+            "name": "lng",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number"
+            },
+            "description": "Bujur destinasi (petunjuk)",
+            "example": 107.6187
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Kategori untuk placeholder",
+            "example": "budaya"
+          },
+          {
+            "name": "wikidata",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Tag wikidata OSM",
+            "example": "Q4383948"
+          },
+          {
+            "name": "wikipedia",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Tag wikipedia OSM, format bahasa:Judul",
+            "example": "id:Gedung Sate"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Foto (atau null) beserta placeholder",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "place_id": {
+                      "type": "string"
+                    },
+                    "photo": {
+                      "type": "object",
+                      "nullable": true,
+                      "properties": {
+                        "url": {
+                          "type": "string",
+                          "description": "URL gambar (thumbnail ~800 px bila tersedia)"
+                        },
+                        "original_url": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "source": {
+                          "type": "string",
+                          "enum": [
+                            "osm",
+                            "wikidata",
+                            "wikipedia",
+                            "commons_geo"
+                          ]
+                        },
+                        "title": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "credit": {
+                          "type": "object",
+                          "properties": {
+                            "author": {
+                              "type": "string",
+                              "nullable": true
+                            },
+                            "license": {
+                              "type": "string",
+                              "nullable": true
+                            },
+                            "license_url": {
+                              "type": "string",
+                              "nullable": true
+                            },
+                            "page_url": {
+                              "type": "string",
+                              "nullable": true
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "placeholder": {
+                      "type": "object",
+                      "properties": {
+                        "category": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "label": {
+                          "type": "string"
+                        },
+                        "icon": {
+                          "type": "string",
+                          "description": "Nama ikon Ionicons"
+                        },
+                        "colors": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Dua warna gradasi (hex)"
+                        }
+                      }
+                    },
+                    "meta": {
+                      "type": "object",
+                      "properties": {
+                        "cached": {
+                          "type": "boolean"
+                        },
+                        "fetched_at": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "source": {
+                          "type": "string",
+                          "enum": [
+                            "osm",
+                            "wikidata",
+                            "wikipedia",
+                            "commons_geo",
+                            "placeholder"
+                          ]
+                        },
+                        "sources_checked": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "degraded": {
+                          "type": "boolean",
+                          "description": "true bila ada sumber luar yang error"
+                        },
+                        "attribution": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Format id tidak valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Destinasi tidak ditemukan di OpenStreetMap",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "X-API-Key tidak dikenal (invalid_api_key), atau tanpa kredensial saat key diwajibkan (api_key_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBasic"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Key dicabut (api_key_revoked) atau scope kurang (insufficient_scope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBasic"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Batas laju terlampaui",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBasic"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Koordinat di luar area layanan (out_of_service_area)"
+          }
+        }
+      }
+    },
+    "/context": {
+      "get": {
+        "tags": [
+          "Context"
+        ],
+        "summary": "Nama wilayah + cuaca + saran untuk satu titik",
+        "description": "Satu panggilan untuk header dashboard: menggabungkan reverse geocoding (Nominatim) dan cuaca (Open-Meteo). Endpoint publik, bisa dipakai kelompok lain untuk konteks titik koordinat apa pun (mis. kelayakan jalan untuk aplikasi transportasi).\n\nAkses: tanpa kredensial (mode opsional), `X-API-Key` dengan scope `context:read`, atau JWT pengguna.",
+        "security": [
+          {},
+          {
+            "PartnerKey": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "lat",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          {
+            "name": "lng",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "format": "double"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Konteks lokasi",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContextResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Koordinat tidak valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "X-API-Key tidak dikenal (invalid_api_key), atau tanpa kredensial saat key diwajibkan (api_key_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBasic"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Key dicabut (api_key_revoked) atau scope kurang (insufficient_scope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBasic"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Batas laju terlampaui",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBasic"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/context/reverse": {
+      "get": {
+        "tags": [
+          "Context"
+        ],
+        "summary": "Reverse geocoding - hanya nama wilayah",
+        "security": [
+          {},
+          {
+            "PartnerKey": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "lat",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          {
+            "name": "lng",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "format": "double"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Nama wilayah",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "location": {
+                      "$ref": "#/components/schemas/Location"
+                    },
+                    "meta": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Koordinat tidak valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "X-API-Key tidak dikenal (invalid_api_key), atau tanpa kredensial saat key diwajibkan (api_key_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBasic"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Key dicabut (api_key_revoked) atau scope kurang (insufficient_scope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBasic"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Batas laju terlampaui",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBasic"
+                }
+              }
+            }
+          }
+        },
+        "description": "Akses: tanpa kredensial (mode opsional), `X-API-Key` dengan scope `context:read`, atau JWT pengguna."
+      }
+    },
+    "/context/search": {
+      "get": {
+        "tags": [
+          "Context"
+        ],
+        "summary": "Forward geocoding - nama tempat ke koordinat",
+        "description": "Fallback kalau user menolak izin lokasi GPS.\n\nAkses: tanpa kredensial (mode opsional), `X-API-Key` dengan scope `context:read`, atau JWT pengguna.",
+        "security": [
+          {},
+          {
+            "PartnerKey": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 3
+            },
+            "example": "Bandung"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Hasil pencarian",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "query": {
+                      "type": "string"
+                    },
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Location"
+                      }
+                    },
+                    "meta": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Query kurang dari 3 karakter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "X-API-Key tidak dikenal (invalid_api_key), atau tanpa kredensial saat key diwajibkan (api_key_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBasic"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Key dicabut (api_key_revoked) atau scope kurang (insufficient_scope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBasic"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Batas laju terlampaui",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBasic"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/context/weather": {
+      "get": {
+        "tags": [
+          "Context"
+        ],
+        "summary": "Cuaca untuk satu titik",
+        "security": [
+          {},
+          {
+            "PartnerKey": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "lat",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          {
+            "name": "lng",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "format": "double"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Cuaca saat ini + prakiraan",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "coordinates": {
+                      "type": "object",
+                      "properties": {
+                        "lat": {
+                          "type": "number"
+                        },
+                        "lng": {
+                          "type": "number"
+                        }
+                      }
+                    },
+                    "weather": {
+                      "$ref": "#/components/schemas/Weather"
+                    },
+                    "advisory": {
+                      "$ref": "#/components/schemas/Advisory"
+                    },
+                    "meta": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Koordinat tidak valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "X-API-Key tidak dikenal (invalid_api_key), atau tanpa kredensial saat key diwajibkan (api_key_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBasic"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Key dicabut (api_key_revoked) atau scope kurang (insufficient_scope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBasic"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Batas laju terlampaui",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBasic"
+                }
+              }
+            }
+          }
+        },
+        "description": "Akses: tanpa kredensial (mode opsional), `X-API-Key` dengan scope `context:read`, atau JWT pengguna."
+      }
+    },
+    "/recommendations": {
+      "get": {
+        "tags": [
+          "Recommendations"
+        ],
+        "summary": "Destinasi diberi skor & diurutkan",
+        "description": "Auth opsional. Tanpa Bearer token hasilnya memakai bobot default (populer di sekitar). Dengan token, hasil dipersonalisasi dari hasil survey user.\n\nAkses: tanpa kredensial (mode opsional), `X-API-Key` dengan scope `recommendations:read`, atau JWT pengguna.",
+        "security": [
+          {},
+          {
+            "PartnerKey": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "lat",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          {
+            "name": "lng",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          {
+            "name": "radius",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 20000
+            }
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 20,
+              "maximum": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Daftar rekomendasi terurut skor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecommendationsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Koordinat tidak valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "X-API-Key tidak dikenal (invalid_api_key), atau tanpa kredensial saat key diwajibkan (api_key_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBasic"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Key dicabut (api_key_revoked) atau scope kurang (insufficient_scope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBasic"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Batas laju terlampaui",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBasic"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/recommendations/dashboard": {
+      "get": {
+        "tags": [
+          "Recommendations"
+        ],
+        "summary": "Satu panggilan untuk seluruh layar dashboard",
+        "description": "Menggabungkan lokasi, cuaca, saran, jendela waktu terbaik, dan rekomendasi teratas dalam satu response, supaya app mobile tidak perlu banyak round-trip di jaringan seluler.",
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "lat",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          {
+            "name": "lng",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          {
+            "name": "radius",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 10,
+              "maximum": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Data lengkap dashboard",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Koordinat tidak valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/saved": {
+      "get": {
+        "tags": [
+          "Saved"
+        ],
+        "summary": "Daftar destinasi tersimpan (bookmark)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Daftar bookmark",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "total": {
+                      "type": "integer"
+                    },
+                    "saved": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/SavedPlace"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Saved"
+        ],
+        "summary": "Simpan destinasi ke bookmark",
+        "description": "Snapshot nama/kategori/koordinat diambil otomatis dari OpenStreetMap, supaya daftar tersimpan tetap bisa ditampilkan walau Overpass sedang down.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "place_id"
+                ],
+                "properties": {
+                  "place_id": {
+                    "type": "string",
+                    "pattern": "^[nwr][0-9]+$",
+                    "example": "n123456"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Tersimpan",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    },
+                    "place_id": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "place_id tidak valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/saved/{placeId}": {
+      "delete": {
+        "tags": [
+          "Saved"
+        ],
+        "summary": "Hapus destinasi dari bookmark",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "placeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Dihapus",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Tidak ada di daftar tersimpan",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/plans": {
+      "get": {
+        "tags": [
+          "Plans"
+        ],
+        "summary": "Daftar rencana kunjungan",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "planned",
+                "done",
+                "cancelled"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Daftar rencana, terurut tanggal terdekat",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "total": {
+                      "type": "integer"
+                    },
+                    "plans": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/VisitPlan"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Plans"
+        ],
+        "summary": "Buat rencana kunjungan baru",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "place_id",
+                  "planned_date"
+                ],
+                "properties": {
+                  "place_id": {
+                    "type": "string",
+                    "pattern": "^[nwr][0-9]+$"
+                  },
+                  "planned_date": {
+                    "type": "string",
+                    "format": "date",
+                    "example": "2026-12-05"
+                  },
+                  "planned_time": {
+                    "type": "string",
+                    "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+                    "example": "09:30"
+                  },
+                  "note": {
+                    "type": "string",
+                    "maxLength": 500
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Rencana dibuat",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    },
+                    "plan": {
+                      "$ref": "#/components/schemas/VisitPlan"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "place_id/tanggal/jam tidak valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/plans/{id}": {
+      "patch": {
+        "tags": [
+          "Plans"
+        ],
+        "summary": "Ubah rencana kunjungan",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "planned_date": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "planned_time": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "planned",
+                      "done",
+                      "cancelled"
+                    ]
+                  },
+                  "note": {
+                    "type": "string",
+                    "maxLength": 500
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Rencana diperbarui",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    },
+                    "plan": {
+                      "$ref": "#/components/schemas/VisitPlan"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Field tidak valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Rencana tidak ditemukan",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Plans"
+        ],
+        "summary": "Hapus rencana kunjungan",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Dihapus",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Rencana tidak ditemukan",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/plans/outlook": {
+      "get": {
+        "tags": [
+          "Plans"
+        ],
+        "summary": "Prakiraan cuaca untuk rencana yang akan datang",
+        "description": "Mencocokkan rencana kunjungan (maks 3 hari ke depan) dengan prakiraan cuaca di lokasi & tanggal rencana. Menghasilkan peringatan kalau destinasi outdoor berpotensi kehujanan - implementasi konkret bounded context 'Konteks Lingkungan'.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Rencana beserta prakiraan & peringatan",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "total": {
+                      "type": "integer"
+                    },
+                    "plans": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/PlanOutlookEntry"
+                      }
+                    },
+                    "meta": {
+                      "type": "object",
+                      "properties": {
+                        "note": {
+                          "type": "string"
+                        },
+                        "attribution": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/partner/whoami": {
+      "get": {
+        "tags": [
+          "Partner"
+        ],
+        "summary": "Cek identitas dan scope key sendiri",
+        "security": [
+          {
+            "PartnerKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Key aktif",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "group_name": {
+                      "type": "string"
+                    },
+                    "scopes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "request_count": {
+                      "type": "integer"
+                    },
+                    "last_used_at": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "rate_limit_per_minute": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Key tidak ada atau tidak dikenal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBasic"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Key dicabut",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBasic"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/keys": {
+      "get": {
+        "tags": [
+          "Partner"
+        ],
+        "summary": "Daftar semua key (admin)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Daftar key tanpa nilai mentah",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "total": {
+                      "type": "integer"
+                    },
+                    "keys": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/PartnerKey"
+                      }
+                    },
+                    "available_scopes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Belum login",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBasic"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Bukan admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBasic"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Partner"
+        ],
+        "summary": "Terbitkan key untuk satu kelompok (admin)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "group_name"
+                ],
+                "properties": {
+                  "group_name": {
+                    "type": "string",
+                    "example": "Bis.In"
+                  },
+                  "scopes": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "places:read",
+                        "context:read",
+                        "recommendations:read"
+                      ]
+                    }
+                  },
+                  "note": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Key dibuat; api_key hanya ditampilkan sekali",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "api_key": {
+                      "type": "string",
+                      "example": "dt_9fQ2…"
+                    },
+                    "key": {
+                      "$ref": "#/components/schemas/PartnerKey"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "group_name atau scope tidak valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBasic"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Belum login",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBasic"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Bukan admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBasic"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/keys/{id}/revoke": {
+      "post": {
+        "tags": [
+          "Partner"
+        ],
+        "summary": "Cabut key (admin)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Status key setelah diubah",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    },
+                    "key": {
+                      "$ref": "#/components/schemas/PartnerKey"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Belum login",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBasic"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Bukan admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBasic"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Key tidak ditemukan",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBasic"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/keys/{id}/restore": {
+      "post": {
+        "tags": [
+          "Partner"
+        ],
+        "summary": "Aktifkan lagi key yang dicabut (admin)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Status key setelah diubah",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    },
+                    "key": {
+                      "$ref": "#/components/schemas/PartnerKey"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Belum login",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBasic"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Bukan admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBasic"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Key tidak ditemukan",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBasic"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "Didapat dari response /auth/register atau /auth/login. Berlaku 7 hari (JWT_TTL)."
+      },
+      "PartnerKey": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-API-Key",
+        "description": "Key kelompok mitra, format dt_ + 32 karakter. Cek dengan GET /partner/whoami."
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string",
+            "description": "Kode error, snake_case",
+            "example": "invalid_email"
+          },
+          "message": {
+            "type": "string",
+            "description": "Pesan untuk ditampilkan ke user"
+          }
+        }
+      },
+      "CategoryInfo": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "enum": [
+              "budaya",
+              "alam",
+              "kuliner",
+              "hiburan",
+              "belanja"
+            ]
+          },
+          "label": {
+            "type": "string"
+          }
+        }
+      },
+      "CategoryWeights": {
+        "type": "object",
+        "description": "Bobot preferensi per kategori, 0..1",
+        "additionalProperties": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "example": {
+          "budaya": 0.9,
+          "alam": 0.3,
+          "kuliner": 0.6,
+          "hiburan": 0.4,
+          "belanja": 0.15
+        }
+      },
+      "TravelerType": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          }
+        }
+      },
+      "SurveyQuestion": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "q1"
+          },
+          "question": {
+            "type": "string"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "User": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "onboarded": {
+            "type": "boolean"
+          },
+          "traveler_type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "max_radius_m": {
+            "type": "integer"
+          },
+          "preferences": {
+            "$ref": "#/components/schemas/CategoryWeights"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "AuthResponse": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "JWT - kirim sebagai `Authorization: Bearer <token>`"
+          },
+          "user": {
+            "$ref": "#/components/schemas/User"
+          },
+          "next_step": {
+            "type": "string",
+            "enum": [
+              "survey",
+              "dashboard"
+            ]
+          }
+        }
+      },
+      "Place": {
+        "type": "object",
+        "description": "Destinasi, diterjemahkan dari elemen OpenStreetMap (ACL categorize.js)",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "n<osmid> / w<osmid> / r<osmid>",
+            "example": "n123456"
+          },
+          "name": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "budaya",
+              "alam",
+              "kuliner",
+              "hiburan",
+              "belanja"
+            ]
+          },
+          "lat": {
+            "type": "number"
+          },
+          "lng": {
+            "type": "number"
+          },
+          "distance_m": {
+            "type": "integer",
+            "description": "Jarak dari titik origin request"
+          },
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "opening_hours": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "website": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cuisine": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "image_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Dari Wikimedia Commons kalau tag wikidata/image tersedia"
+          },
+          "wikidata": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "notability": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "Proxy popularitas dari kelengkapan tag OSM (bukan rating asli)"
+          },
+          "osm": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "node",
+                  "way",
+                  "relation"
+                ]
+              },
+              "id": {
+                "type": "integer"
+              }
+            }
+          },
+          "source": {
+            "type": "string",
+            "const": "openstreetmap"
+          }
+        }
+      },
+      "PlaceDetail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Place"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "raw_tags": {
+                "type": "object",
+                "description": "Semua tag OSM mentah untuk halaman detail"
+              }
+            }
+          }
+        ]
+      },
+      "NearbyResponse": {
+        "type": "object",
+        "properties": {
+          "origin": {
+            "type": "object",
+            "properties": {
+              "lat": {
+                "type": "number"
+              },
+              "lng": {
+                "type": "number"
+              }
+            }
+          },
+          "radius_m": {
+            "type": "integer"
+          },
+          "total_found": {
+            "type": "integer"
+          },
+          "returned": {
+            "type": "integer"
+          },
+          "category_counts": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer"
+            }
+          },
+          "places": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Place"
+            }
+          },
+          "meta": {
+            "type": "object",
+            "properties": {
+              "cached": {
+                "type": "boolean"
+              },
+              "stale": {
+                "type": "boolean"
+              },
+              "fetched_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "source": {
+                "type": "string"
+              },
+              "attribution": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "Location": {
+        "type": "object",
+        "properties": {
+          "display_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Kelurahan/kota ringkas, untuk header dashboard"
+          },
+          "locality": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "city": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "country": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "country_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "postcode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lat": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "lng": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "source": {
+            "type": "string",
+            "const": "nominatim-openstreetmap"
+          }
+        }
+      },
+      "HourlyForecast": {
+        "type": "object",
+        "properties": {
+          "time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "temperature_c": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "precipitation_probability": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "condition": {
+            "type": "string"
+          }
+        }
+      },
+      "DailyForecast": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "condition": {
+            "type": "string"
+          },
+          "icon": {
+            "type": "string"
+          },
+          "temp_max_c": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "temp_min_c": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "precipitation_probability_max": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        }
+      },
+      "Weather": {
+        "type": "object",
+        "description": "Diambil dari Open-Meteo. Dipakai juga untuk mengubah urutan rekomendasi (bounded context Konteks Lingkungan).",
+        "properties": {
+          "observed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "temperature_c": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "feels_like_c": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "humidity_pct": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "precipitation_mm": {
+            "type": "number"
+          },
+          "wind_kmh": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "weather_code": {
+            "type": "integer",
+            "description": "Kode cuaca WMO"
+          },
+          "condition": {
+            "type": "string"
+          },
+          "icon": {
+            "type": "string"
+          },
+          "is_wet": {
+            "type": "boolean"
+          },
+          "timezone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hourly_next_6h": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HourlyForecast"
+            }
+          },
+          "daily": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DailyForecast"
+            }
+          },
+          "source": {
+            "type": "string",
+            "const": "open-meteo"
+          }
+        }
+      },
+      "Advisory": {
+        "type": "object",
+        "properties": {
+          "level": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "info",
+              "warn"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "BestWindow": {
+        "type": "object",
+        "properties": {
+          "time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "temperature_c": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "precipitation_probability": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "condition": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "ContextResponse": {
+        "type": "object",
+        "properties": {
+          "coordinates": {
+            "type": "object",
+            "properties": {
+              "lat": {
+                "type": "number"
+              },
+              "lng": {
+                "type": "number"
+              }
+            }
+          },
+          "location": {
+            "$ref": "#/components/schemas/Location"
+          },
+          "weather": {
+            "$ref": "#/components/schemas/Weather"
+          },
+          "advisory": {
+            "$ref": "#/components/schemas/Advisory"
+          },
+          "best_window_6h": {
+            "$ref": "#/components/schemas/BestWindow"
+          },
+          "meta": {
+            "type": "object",
+            "properties": {
+              "degraded_sources": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "sources": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "attribution": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "RecommendedPlace": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Place"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "score": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "score_breakdown": {
+                "type": "object",
+                "properties": {
+                  "preference": {
+                    "type": "number"
+                  },
+                  "distance": {
+                    "type": "number"
+                  },
+                  "notability": {
+                    "type": "number"
+                  },
+                  "weather": {
+                    "type": "number"
+                  }
+                }
+              },
+              "reasons": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 3
+              },
+              "saved": {
+                "type": "boolean",
+                "description": "true kalau user (login) sudah bookmark destinasi ini"
+              }
+            }
+          }
+        ]
+      },
+      "RecommendationsResponse": {
+        "type": "object",
+        "properties": {
+          "origin": {
+            "type": "object",
+            "properties": {
+              "lat": {
+                "type": "number"
+              },
+              "lng": {
+                "type": "number"
+              }
+            }
+          },
+          "radius_m": {
+            "type": "integer"
+          },
+          "personalized": {
+            "type": "boolean"
+          },
+          "traveler_type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "preferences_used": {
+            "$ref": "#/components/schemas/CategoryWeights"
+          },
+          "weather_context": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "condition": {
+                "type": "string"
+              },
+              "icon": {
+                "type": "string"
+              },
+              "temperature_c": {
+                "type": "number"
+              },
+              "is_wet": {
+                "type": "boolean"
+              }
+            }
+          },
+          "advisory": {
+            "$ref": "#/components/schemas/Advisory"
+          },
+          "total_candidates": {
+            "type": "integer"
+          },
+          "recommendations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecommendedPlace"
+            }
+          },
+          "meta": {
+            "type": "object",
+            "properties": {
+              "cached": {
+                "type": "boolean"
+              },
+              "stale": {
+                "type": "boolean"
+              },
+              "weather_available": {
+                "type": "boolean"
+              },
+              "scoring": {
+                "type": "string"
+              },
+              "attribution": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "DashboardResponse": {
+        "type": "object",
+        "properties": {
+          "coordinates": {
+            "type": "object",
+            "properties": {
+              "lat": {
+                "type": "number"
+              },
+              "lng": {
+                "type": "number"
+              }
+            }
+          },
+          "location": {
+            "$ref": "#/components/schemas/Location"
+          },
+          "weather": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "advisory": {
+            "$ref": "#/components/schemas/Advisory"
+          },
+          "best_window_6h": {
+            "$ref": "#/components/schemas/BestWindow"
+          },
+          "radius_m": {
+            "type": "integer"
+          },
+          "personalized": {
+            "type": "boolean"
+          },
+          "traveler_type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "category_counts": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer"
+            }
+          },
+          "total_nearby": {
+            "type": "integer"
+          },
+          "stats": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "saved_count": {
+                "type": "integer"
+              },
+              "plan_count": {
+                "type": "integer"
+              }
+            }
+          },
+          "recommendations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecommendedPlace"
+            }
+          },
+          "meta": {
+            "type": "object"
+          }
+        }
+      },
+      "SavedPlace": {
+        "type": "object",
+        "properties": {
+          "place_id": {
+            "type": "string"
+          },
+          "saved_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "category": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lat": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "lng": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "image_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "VisitPlan": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "user_id": {
+            "type": "integer"
+          },
+          "place_id": {
+            "type": "string"
+          },
+          "place_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lat": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "lng": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "planned_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "planned_time": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "planned",
+              "done",
+              "cancelled"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "PlanOutlookEntry": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/VisitPlan"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "forecast": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/DailyForecast"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "alert": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "level": {
+                        "type": "string",
+                        "enum": [
+                          "info",
+                          "warn"
+                        ]
+                      },
+                      "message": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "HealthResponse": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "degraded"
+            ]
+          },
+          "service": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "uptime_seconds": {
+            "type": "integer"
+          },
+          "database": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "error"
+            ]
+          },
+          "cache": {
+            "type": "object",
+            "properties": {
+              "total": {
+                "type": "integer"
+              },
+              "live": {
+                "type": "integer"
+              },
+              "expired": {
+                "type": "integer"
+              }
+            }
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ErrorBasic": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "PartnerKey": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "group_name": {
+            "type": "string"
+          },
+          "key_preview": {
+            "type": "string",
+            "example": "dt_Qm9x…"
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "revoked"
+            ]
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "revoked_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_used_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "request_count": {
+            "type": "integer"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

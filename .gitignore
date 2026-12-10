@@ -1,0 +1,12 @@
+# rahasia
+.env
+.env.partner
+!.env.example
+# dependensi dan hasil build
+node_modules/
+.expo/
+dist/
+# data dan log lokal
+backend/core-service/data/
+delight-connect/logs/*.jsonl
+*.log
