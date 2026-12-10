@@ -1,8 +1,8 @@
-import { request } from './ApiService';
+import { request } from './ApiService.js';
 import { remotePhotoSource } from '../utils/wikimedia.js';
 
 // Foto destinasi dari backend: GET /places/:id/photo
-// (tag OSM -> Wikidata P18 -> Wikipedia -> Commons dekat titik -> placeholder kategori).
+// Kartu dan detail memakai hasil yang terkait dengan destinasi atau placeholder kategori.
 // Backend sudah menyimpan hasil di cache SQLite; cache di sini hanya supaya
 // kartu yang sama tidak meminta ulang selama aplikasi terbuka.
 
@@ -14,12 +14,11 @@ const sourceLabels = {
   wikidata: 'Wikidata / Wikimedia Commons',
   wikipedia: 'Wikipedia',
   commons_name: 'Wikimedia Commons',
-  commons_geo: 'Wikimedia Commons',
-  commons_nearby: 'Foto sekitar lokasi (Wikimedia Commons)',
 };
 
 function toGalleryPhoto(photo, place) {
-  if (!photo?.url) return null;
+  // A matching coordinate alone can point to a different subject, such as a car in the venue's parking lot.
+  if (!photo?.url || photo.nearby || photo.source === 'commons_geo' || photo.source === 'commons_nearby') return null;
   return {
     source: remotePhotoSource(photo.url),
     url: photo.credit?.page_url || photo.original_url || photo.url,
@@ -27,9 +26,6 @@ function toGalleryPhoto(photo, place) {
     author: photo.credit?.author || undefined,
     license: photo.credit?.license || undefined,
     licenseUrl: photo.credit?.license_url || undefined,
-    origin: photo.source,
-    // true = foto tempat lain di sekitar (<= 450 m), bukan foto destinasi itu sendiri
-    nearby: Boolean(photo.nearby),
   };
 }
 

@@ -31,7 +31,8 @@ export function Gradient({ style, children, colors = darkGradient }) {
 
 export function Button({ title, icon, iconSize, trailingIcon, onPress, variant = 'primary', disabled, busy, compact, style }) {
   const primary = variant === 'primary';
-  const color = primary ? COLORS.background : variant === 'danger' ? COLORS.danger : COLORS.ink;
+  const filled = primary || variant === 'ocean';
+  const color = filled ? COLORS.background : variant === 'danger' ? COLORS.danger : COLORS.ink;
   const content = busy ? <ActivityIndicator color={color} /> : (
     <View style={styles.buttonRow}>
       {icon ? <Icon name={icon} color={color} size={iconSize || (compact ? 14 : 16)} /> : null}
@@ -43,7 +44,8 @@ export function Button({ title, icon, iconSize, trailingIcon, onPress, variant =
     <Pressable accessibilityRole="button" accessibilityLabel={title}
       disabled={disabled || busy} onPress={onPress}
       style={({ pressed }) => [styles.button, compact && styles.compact,
-        !primary && styles.secondary, variant === 'danger' && styles.danger, style,
+        !filled && styles.secondary, variant === 'ocean' && { backgroundColor: COLORS.blue },
+        variant === 'danger' && styles.danger, style,
         (pressed || disabled || busy) && { opacity: 0.65 }]}>
       {primary ? <Gradient style={styles.fillButton}>{content}</Gradient> : content}
     </Pressable>
@@ -86,10 +88,11 @@ export function Chips({ items, value, onChange }) {
   </ScrollView>;
 }
 
-export function Tag({ children, soft = false, color, style }) {
+export function Tag({ children, soft = false, color, style, textColor = COLORS.background, kind = 'strong', size = 11, icon }) {
   if (!children) return null;
   return <View style={[styles.tag, { backgroundColor: color || (soft ? COLORS.blue : COLORS.ink) }, style]}>
-    <Txt kind="strong" size={11} color={COLORS.background}>{children}</Txt>
+    {icon ? <Icon name={icon} size={12} color={textColor} /> : null}
+    <Txt kind={kind} size={size} color={textColor} style={{ flexShrink: 1 }}>{children}</Txt>
   </View>;
 }
 
@@ -99,15 +102,17 @@ export function Header({ variant, title, subtitle, onBack, right, children }) {
   const height = headerHeights[variant];
   const auth = variant === 'login' || variant === 'register';
   const compact = Boolean(onBack);
+  const planForm = variant === 'form';
   return <Gradient style={{ minHeight: height, paddingHorizontal: auth ? 24 : 16, paddingTop: auth ? 30 : 16, paddingBottom: auth ? 22 : 24 }}>
     <Image source={artwork[variant]} style={{ position: 'absolute', bottom: 0, width: '100%', aspectRatio: 390 / height }} contentFit="contain" />
     {children || <View style={[styles.row, { alignItems: compact ? 'center' : 'flex-start' }]}>
       {onBack ? <IconButton icon="arrow-back" label="Kembali" color={COLORS.background}
-        style={{ backgroundColor: COLORS.navy, borderColor: COLORS.blue }} onPress={onBack} /> : null}
-      <View style={{ flex: 1, gap: 4 }}>
+        style={planForm ? styles.planBack : { backgroundColor: COLORS.navy, borderColor: COLORS.blue }} onPress={onBack} /> : null}
+      <View style={{ flex: 1, gap: planForm ? 0 : 4 }}>
         {compact && subtitle ? <Txt color={COLORS.faint} kind="strong" size={12}>{subtitle}</Txt> : null}
-        <Txt color={COLORS.background} kind="heading" size={compact ? 19 : auth ? 32 : 29}
-          style={{ lineHeight: compact ? 23 : auth ? 36 : 32 }}>{title}</Txt>
+        <Txt color={planForm ? COLORS.chip : COLORS.background} kind={planForm ? 'subheading' : 'heading'}
+          size={compact ? (planForm ? 22 : 19) : auth ? 32 : 29}
+          style={{ lineHeight: compact ? (planForm ? 28 : 23) : auth ? 36 : 32 }}>{title}</Txt>
         {!compact && subtitle ? <Txt color={COLORS.faint} size={auth ? 14 : 12}>{subtitle}</Txt> : null}
       </View>
       {right}
@@ -157,5 +162,7 @@ export const styles = StyleSheet.create({
     backgroundColor: COLORS.chip, borderWidth: 1, borderColor: COLORS.border },
   active: { backgroundColor: COLORS.ink, borderColor: COLORS.ink },
   smallChip: { minHeight: 26, paddingHorizontal: 8, alignItems: 'center' },
-  tag: { alignSelf: 'flex-start', borderRadius: 24, paddingHorizontal: 9, paddingVertical: 4 },
+  tag: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 4,
+    borderRadius: 24, paddingHorizontal: 9, paddingVertical: 4 },
+  planBack: { width: 40, height: 40, backgroundColor: '#101C2599', borderColor: '#A3BBC44D' },
 });

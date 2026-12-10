@@ -18,6 +18,7 @@ const metaRoutes = require('./routes/meta');
 const authRoutes = require('./routes/auth');
 const surveyRoutes = require('./routes/survey');
 const placesRoutes = require('./routes/places');
+const appPhotosRoutes = require('./routes/appPhotos');
 const contextRoutes = require('./routes/context');
 const recommendationRoutes = require('./routes/recommendations');
 const savedRoutes = require('./routes/saved');
@@ -62,6 +63,7 @@ function mount(base) {
   app.use(`${base}/auth`, authRoutes);
   app.use(`${base}/survey`, surveyRoutes);
   app.use(`${base}/places`, placesRoutes);
+  app.use(`${base}/app/places`, appPhotosRoutes);
   app.use(`${base}/context`, contextRoutes);
   app.use(`${base}/recommendations`, recommendationRoutes);
   app.use(`${base}/saved`, savedRoutes);

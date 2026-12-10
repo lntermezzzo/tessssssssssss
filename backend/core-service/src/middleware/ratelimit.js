@@ -29,11 +29,12 @@ function clientKey(req) {
   return `ip:${ip}`;
 }
 
-function rateLimit(maxPerMinute = DEFAULT_MAX, { bucket } = {}) {
+function rateLimit(maxPerMinute = DEFAULT_MAX, { bucket, keyFor = clientKey } = {}) {
   return (req, res, next) => {
     // bucket terpisah (mis. 'photo') supaya permintaan foto per kartu tidak
     // menghabiskan kuota endpoint lain
-    const key = bucket ? `${clientKey(req)}:${bucket}` : clientKey(req);
+    const identity = keyFor(req);
+    const key = bucket ? `${identity}:${bucket}` : identity;
     const limit = req.partner ? Math.max(PARTNER_MAX, maxPerMinute) : maxPerMinute;
     const now = Math.floor(Date.now() / 1000);
     const since = now - WINDOW_SECONDS;

@@ -1,4 +1,5 @@
 import { remotePhotoSource, wikimediaUserAgent } from '../utils/wikimedia.js';
+import { request } from './ApiService.js';
 
 const endpoint = 'https://commons.wikimedia.org/w/api.php';
 const searchRadius = 450;
@@ -179,23 +180,33 @@ async function loadNearbyPhotos(lat, lng, nearPlace) {
   }
 }
 
-async function searchPhotos({ name, lat, lng }) {
-  const nameWords = [...new Set(words(name).filter(word => word.length >= 2))];
-  const searchTerms = nameWords.map(word => 'intitle:' + word).join(' ');
+async function searchPhotos({ id, name, lat, lng, altName }) {
+  // The recommendations response omits raw OSM tags. Fetch them only when a photo search starts.
+  const details = altName === undefined
+    ? await request('/places/' + encodeURIComponent(id), { timeoutMs: 8000 }).catch(() => null)
+    : null;
+  const tags = details?.place?.raw_tags;
+  const alternateNames = altName ?? tags?.alt_name ?? '';
+  const uniqueNames = new Map();
+  for (const candidate of [name, ...alternateNames.split(';')]) {
+    const tokens = [...new Set(words(candidate).filter(word => word.length >= 2))];
+    if (tokens.length >= 2) uniqueNames.set(tokens.join(' '), tokens);
+  }
+  const nameOptions = [...uniqueNames.values()];
   const nearPlace = 'nearcoord:' + searchRadius + 'm,' + lat + ',' + lng;
   const matching = photo => {
     const titleWords = new Set(words(photo.label));
-    return nameWords.length >= 2 && hasPhotoCredits(photo) && isNearby(photo, lat, lng, 150) &&
-      nameWords.every(word => titleWords.has(word));
+    return hasPhotoCredits(photo) && isNearby(photo, lat, lng, 150) &&
+      nameOptions.some(nameWords => nameWords.every(word => titleWords.has(word)));
   };
 
-  if (nameWords.length >= 2) {
+  for (const nameWords of nameOptions) {
     try {
       const named = await requestPhotos({
         generator: 'search',
         gsrnamespace: '6',
         gsrlimit: '10',
-        gsrsearch: searchTerms + ' ' + nearPlace,
+        gsrsearch: nameWords.map(word => 'intitle:' + word).join(' ') + ' ' + nearPlace,
       });
       const matches = named.filter(matching).slice(0, 3);
       if (matches.length) return { matches, nearby: [] };
@@ -207,7 +218,11 @@ async function searchPhotos({ name, lat, lng }) {
   const nearby = (await loadNearbyPhotos(lat, lng, nearPlace))
     .filter(photo => hasPhotoCredits(photo) && isNearby(photo, lat, lng));
   const matches = nearby.filter(matching).slice(0, 3);
-  return { matches, nearby: matches.length ? [] : nearby.slice(0, 3) };
+  return {
+    matches,
+    nearby: matches.length ? [] : nearby.slice(0, 3),
+    incomplete: altName === undefined && !tags && !matches.length,
+  };
 }
 
 export function findCommonsPhotos(place) {
@@ -217,10 +232,12 @@ export function findCommonsPhotos(place) {
   if (pendingSearches.has(key)) return pendingSearches.get(key);
 
   // A card and its detail screen can share the same unfinished lookup.
-  const pending = searchPhotos(place).then(result => {
-    searchCache.delete(key);
-    if (searchCache.size >= 64) searchCache.delete(searchCache.keys().next().value);
-    searchCache.set(key, { result, expiresAt: Date.now() + cacheLifetime });
+  const pending = searchPhotos(place).then(({ incomplete, ...result }) => {
+    if (!incomplete) {
+      searchCache.delete(key);
+      if (searchCache.size >= 64) searchCache.delete(searchCache.keys().next().value);
+      searchCache.set(key, { result, expiresAt: Date.now() + cacheLifetime });
+    }
     return result;
   }).finally(() => pendingSearches.delete(key));
   pendingSearches.set(key, pending);

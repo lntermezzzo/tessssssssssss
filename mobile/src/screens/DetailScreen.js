@@ -1,11 +1,13 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Linking, ScrollView, View } from 'react-native';
 import { Attribution, Button, Gradient, Header, Icon, Notice, Sheet, Tag, Txt, report, styles } from '../components/Ui';
 import { Bookmark, Photo, placeSetting } from '../components/Destinations';
 import PlaceGallery from '../components/PlaceGallery';
+import PhotoCredit from '../components/PhotoCredit';
 import BusAccessCard from '../components/BusAccessCard';
 import { useTravel } from '../context/TravelContext';
 import useCommonsPhotoSearch from '../hooks/useCommonsPhotoSearch';
+import useGooglePlacePhotos from '../hooks/useGooglePlacePhotos';
 import usePlacePhoto from '../hooks/usePlacePhoto';
 import useResource from '../hooks/useResource';
 import { request } from '../services/ApiService';
@@ -18,6 +20,7 @@ const open = url => Linking.openURL(url).catch(report);
 
 export default function DetailScreen({ navigation, route }) {
   const initial = route.params.place;
+  const [loadedCoverUri, setLoadedCoverUri] = useState(null);
   const { coordinates, isSaved, toggleSaved } = useTravel();
   const load = useCallback(signal => request('/places/' + encodeURIComponent(initial.id), { signal }), [initial.id]);
   const detail = useResource(load);
@@ -45,14 +48,20 @@ export default function DetailScreen({ navigation, route }) {
   const categoryPhotos = gallery.data?.category === commonsCategory ? gallery.data?.photos : undefined;
   const taggedPhotos = destinationPhotos(place, categoryPhotos);
   const categoryPending = Boolean(commonsCategory && !categoryPhotos && !gallery.error);
-  // Fallback dari backend: Wikidata P18, Wikipedia, Commons dekat titik, placeholder kategori
   const serverPhoto = usePlacePhoto(place, !taggedPhotos.length && !categoryPending);
-  // Foto tempat itu sendiri dari backend; "foto sekitar" dibiarkan ke galeri Commons (label Foto Sekitar)
-  const ownServerPhoto = serverPhoto.photo && !serverPhoto.photo.nearby ? serverPhoto.photo : null;
-  const linkedPhotos = taggedPhotos.length ? taggedPhotos : ownServerPhoto ? [ownServerPhoto] : [];
-  const photoSearch = useCommonsPhotoSearch(place, !detail.loading && !categoryPending && !linkedPhotos.length && serverPhoto.done);
-  const photos = linkedPhotos.length ? linkedPhotos : photoSearch.matches;
-  const nearbyOnly = !photos.length && photoSearch.nearby.length > 0;
+  const searchCommons = !detail.loading && !categoryPending &&
+    taggedPhotos.length < 4 && Boolean(taggedPhotos.length || serverPhoto.done);
+  const photoSearch = useCommonsPhotoSearch(place, searchCommons);
+  const existingPhotos = destinationPhotos(place, [
+    ...(categoryPhotos || []),
+    ...(serverPhoto.photo ? [serverPhoto.photo] : []),
+    ...photoSearch.matches,
+  ]);
+  const googlePhotos = useGooglePlacePhotos(place, searchCommons && !photoSearch.loading && !existingPhotos.length);
+  const photos = existingPhotos.length ? existingPhotos : googlePhotos.photos;
+  const coverUri = photos.some(photo => photo.source.uri === loadedCoverUri) ? loadedCoverUri : photos[0]?.source.uri;
+  const googleCover = googlePhotos.photos.find(photo => photo.source.uri === coverUri);
+  const galleryPhotos = photos.filter(photo => photo.source.uri !== coverUri);
   const rows = [
     ['address', 'Alamat', place.address],
     ['hours', 'Jam Buka', place.opening_hours],
@@ -65,13 +74,18 @@ export default function DetailScreen({ navigation, route }) {
     <Header variant="detail" title="Detail Destinasi" subtitle={categories[place.category]?.[1]}
       onBack={navigation.goBack} right={<Bookmark place={place} light />} />
     <Sheet>
-      <Photo sources={photos.map(photo => photo.source)} placeholder={serverPhoto.placeholder} style={{ height: 200, padding: 12, justifyContent: 'space-between', borderRadius: 16 }}>
-        <View style={styles.between}>
-          <Tag>{Number.isFinite(place.score) ? Math.round(place.score * 100) + '% cocok' : null}</Tag>
-          <Tag soft>{distance(place.distance_m)}</Tag>
-        </View>
-        <View style={styles.between}><Tag>{placeSetting(place)}</Tag><Txt kind="mono" size={10} color={COLORS.faint}>ID: {place.id}</Txt></View>
-      </Photo>
+      <View style={googleCover && styles.panel}>
+        <Photo sources={photos.map(photo => photo.source)} onSourceLoad={setLoadedCoverUri}
+          cachePolicy={googleCover ? 'none' : 'memory-disk'} placeholder={serverPhoto.placeholder}
+          style={{ height: 200, padding: 12, justifyContent: 'space-between', borderRadius: 16 }}>
+          <View style={styles.between}>
+            <Tag>{Number.isFinite(place.score) ? Math.round(place.score * 100) + '% cocok' : null}</Tag>
+            <Tag soft>{distance(place.distance_m)}</Tag>
+          </View>
+          <View style={styles.between}><Tag>{placeSetting(place)}</Tag><Txt kind="mono" size={10} color={COLORS.faint}>ID: {place.id}</Txt></View>
+        </Photo>
+        {googleCover ? <View style={{ paddingHorizontal: 12 }}><PhotoCredit photo={googleCover} /></View> : null}
+      </View>
       <View style={{ gap: 5 }}>
         <Txt kind="heading" size={32} style={{ lineHeight: 36 }}>{place.name || 'Detail Destinasi'}</Txt>
         {place.description ? <Txt color={COLORS.navy}>{place.description}</Txt> : null}
@@ -90,9 +104,10 @@ export default function DetailScreen({ navigation, route }) {
         </View>
         {forecast.data?.advisory?.message ? <Txt color={COLORS.background}>{forecast.data.advisory.message}</Txt> : null}
       </Gradient> : <Notice loading={hasCoords && forecast.loading} message={forecast.error} retry={forecast.refresh} />}
-      <PlaceGallery key={place.id} photos={nearbyOnly ? photoSearch.nearby : photos} nearbyOnly={nearbyOnly}
-        loading={detail.loading || categoryPending || serverPhoto.loading || photoSearch.loading}
-        error={photoSearch.error || gallery.error} retry={photoSearch.error ? photoSearch.refresh : gallery.refresh} />
+      <PlaceGallery key={place.id} photos={galleryPhotos}
+        loading={detail.loading || categoryPending || serverPhoto.loading || photoSearch.loading || googlePhotos.loading}
+        error={googlePhotos.photos.length ? null : googlePhotos.error || photoSearch.error || gallery.error}
+        retry={googlePhotos.error ? googlePhotos.refresh : photoSearch.error ? photoSearch.refresh : gallery.refresh} />
       <View style={[styles.panel, { padding: 16, gap: 12 }]}>
         <Txt kind="strong" size={16}>Informasi Tempat</Txt>
         {rows.map(([icon, label, value, action]) => <View key={label} style={[styles.row, { alignItems: 'flex-start' }]}>

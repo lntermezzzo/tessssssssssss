@@ -8,6 +8,7 @@ import { useAuth } from '../context/AuthContext';
 import { useTravel } from '../context/TravelContext';
 import { destinationPhotos } from '../data/destinationPhotos';
 import useCommonsPhotoSearch from '../hooks/useCommonsPhotoSearch';
+import useGooglePlacePhotos from '../hooks/useGooglePlacePhotos';
 import usePlacePhoto from '../hooks/usePlacePhoto';
 import useResource from '../hooks/useResource';
 import { categories, travelerName } from '../utils/format';
@@ -56,13 +57,14 @@ export default function ExploreScreen({ navigation }) {
   const serverPhoto = usePlacePhoto(expandedPlace, Boolean(expandedPlace && !expandedLinked));
   const searchPhoto = Boolean(expandedPlace && !expandedLinked && serverPhoto.done && !serverPhoto.photo);
   const photos = useCommonsPhotoSearch(expandedPlace, searchPhoto);
+  const googlePhotos = useGooglePlacePhotos(expandedPlace, searchPhoto && !photos.loading && !photos.matches.length, 1);
+  const matchedPhoto = photos.matches[0] || googlePhotos.photos[0];
   let photoStatus = null;
   if (expandedPlace && !expandedLinked && serverPhoto.loading) {
     photoStatus = 'Mencari foto destinasi…';
-  } else if (searchPhoto && !photos.matches.length) {
-    if (photos.loading) photoStatus = 'Mencari foto destinasi…';
-    else if (photos.nearby.length) photoStatus = 'Foto sekitar tersedia di detail.';
-    else if (photos.error) photoStatus = photos.error;
+  } else if (searchPhoto && !matchedPhoto) {
+    if (photos.loading || googlePhotos.loading) photoStatus = 'Mencari foto destinasi…';
+    else if (googlePhotos.error || photos.error) photoStatus = googlePhotos.error || photos.error;
     else photoStatus = 'Foto destinasi belum tersedia.';
   }
   const choosingCategory = filter !== 'all' && !category.error && category.data?.filter !== filter;
@@ -110,7 +112,8 @@ export default function ExploreScreen({ navigation }) {
             {places.map((place, index) => {
               const isExpanded = expandedId === place.id;
               return <PlaceCard key={place.id} place={place} featured={isExpanded} topPick={index === 0}
-                matchedPhoto={isExpanded ? photos.matches[0] : null} photoStatus={isExpanded ? photoStatus : null}
+                alternateCorners={index % 2 === 1}
+                matchedPhoto={isExpanded ? matchedPhoto : null} photoStatus={isExpanded ? photoStatus : null}
                 onOpen={() => {
                   if (isExpanded) navigation.navigate('Detail', { place });
                   else setExpanded({ placeId: place.id, coordinates, radius });
