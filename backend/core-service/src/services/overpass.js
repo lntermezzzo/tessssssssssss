@@ -1,19 +1,13 @@
 /**
  * Integrasi Overpass API (OpenStreetMap) — SUMBER DATA DESTINASI.
  *
- * Kenapa Overpass dan bukan Google Places:
- *  - Gratis, tanpa API key, tanpa billing account (Google Places butuh kartu kredit)
- *  - Data POI global, di-update komunitas terus-menerus => "continuously changing"
- *  - Boleh dipakai & diredistribusi (ODbL), cukup cantumkan atribusi
- *
- * Trade-off yang harus dijelaskan saat presentasi:
- *  - Tidak ada rating/review (diganti heuristik notability dari kelengkapan tag)
- *  - Tidak ada foto (diganti foto dari Wikimedia kalau ada tag wikidata)
- *  - Lambat (2-10 detik) dan rate-limited => WAJIB di-cache
+ * Kelengkapan tag OSM dipakai untuk memperkirakan popularitas destinasi.
+ * Hasil pencarian disimpan di cache agar pembatasan permintaan Overpass
+ * tidak menghambat pemuatan berulang.
  */
 
 const { fetchJson } = require('../lib/http');
-const { haversineMeters, snapToGrid } = require('../lib/geo');
+const { haversineMeters, isInServiceArea, snapToGrid } = require('../lib/geo');
 const cache = require('../lib/cache');
 const { categorize, notabilityScore } = require('./categorize');
 
@@ -26,6 +20,10 @@ const ENDPOINTS = (
 
 const POI_TTL_SECONDS = Number(process.env.POI_CACHE_TTL || 6 * 3600); // 6 jam
 const EMPTY_TTL_SECONDS = 600; // 10 menit untuk hasil kosong
+const NEARBY_LOOKUP_TIMEOUT_MS = 32000;
+const NEARBY_MIRROR_TIMEOUT_MS = 29000;
+const GRID_PADDING_M = 800;
+const pendingNearby = new Map();
 
 /**
  * Bangun query Overpass QL untuk semua POI wisata dalam radius tertentu.
@@ -44,7 +42,7 @@ function buildQuery(lat, lng, radiusM) {
   nwr${around}["amenity"~"^(restaurant|cafe|food_court|fast_food|ice_cream|bar|pub|marketplace|cinema|theatre|arts_centre|library)$"];
   nwr${around}["shop"~"^(mall|department_store|gift|craft|art|antiques|bakery)$"];
 );
-out center tags 400;`;
+out center tags qt 400;`;
 }
 
 /** ID stabil & URL-safe dari elemen OSM: node/123 -> n123 */
@@ -95,7 +93,7 @@ function imageUrl(tags = {}) {
 }
 
 /** Terjemahkan satu elemen OSM -> objek domain kita. */
-function toPlace(el, originLat, originLng) {
+function toPlace(el, originLat, originLng, radiusM = Infinity) {
   const tags = el.tags || {};
   const name = displayName(tags);
   if (!name) return null; // POI tanpa nama tidak berguna untuk user
@@ -104,7 +102,9 @@ function toPlace(el, originLat, originLng) {
   if (!category) return null;
 
   const coords = elementCoords(el);
-  if (!coords) return null;
+  if (!coords || !Number.isFinite(coords.lat) || !Number.isFinite(coords.lng)) return null;
+  const distanceM = haversineMeters(originLat, originLng, coords.lat, coords.lng);
+  if (distanceM > radiusM) return null;
 
   return {
     id: toPlaceId(el),
@@ -112,9 +112,7 @@ function toPlace(el, originLat, originLng) {
     category,
     lat: coords.lat,
     lng: coords.lng,
-    distance_m: Math.round(
-      haversineMeters(originLat, originLng, coords.lat, coords.lng)
-    ),
+    distance_m: Math.round(distanceM),
     address: [tags['addr:street'], tags['addr:city'] || tags['addr:village']]
       .filter(Boolean)
       .join(', ') || null,
@@ -144,19 +142,27 @@ function toPlace(el, originLat, originLng) {
 async function queryOverpass(ql, { emptyIsSuspicious = false } = {}) {
   let lastErr;
   let emptyResult = null;
+  let emptyCount = 0;
+  const deadline = Date.now() + NEARBY_LOOKUP_TIMEOUT_MS;
   for (const endpoint of ENDPOINTS) {
+    const remaining = deadline - Date.now();
+    if (emptyIsSuspicious && remaining <= 0) break;
     try {
       const raw = await fetchJson(endpoint, {
         method: 'POST',
         body: new URLSearchParams({ data: ql }).toString(),
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        timeoutMs: 30000,
-        retries: 1,
+        timeoutMs: emptyIsSuspicious ? Math.min(NEARBY_MIRROR_TIMEOUT_MS, remaining) : 30000,
+        retries: emptyIsSuspicious ? 0 : 1,
       });
-      const n = Array.isArray(raw?.elements) ? raw.elements.length : 0;
-      if (emptyIsSuspicious && n === 0) {
+      if (!Array.isArray(raw?.elements)) throw new Error('Respons Overpass tidak memuat daftar elemen.');
+      if (emptyIsSuspicious && /runtime error|timed?\s*out|out of memory/i.test(raw.remark || '')) {
+        throw new Error('Overpass gagal menyelesaikan pencarian.');
+      }
+      if (emptyIsSuspicious && !raw.elements.length) {
         console.warn(`[overpass] ${endpoint.split('/')[2]} menjawab 0 elemen, coba mirror berikutnya`);
         emptyResult = raw;
+        emptyCount += 1;
         continue;
       }
       return raw;
@@ -165,12 +171,37 @@ async function queryOverpass(ql, { emptyIsSuspicious = false } = {}) {
       console.warn(`[overpass] ${endpoint.split('/')[2]} gagal: ${err.message}`);
     }
   }
-  if (emptyResult) return emptyResult;
+  if (emptyResult && emptyCount === ENDPOINTS.length) return emptyResult;
   const e = new Error(
-    `Semua endpoint Overpass gagal. Terakhir: ${lastErr?.message}`
+    `Pencarian Overpass belum berhasil: ${lastErr?.message || 'batas waktu pencarian habis'}`
   );
   e.status = 503;
   throw e;
+}
+
+/**
+ * Gabungkan panggilan yang meminta grid dan radius yang sama. Jika cache lama
+ * masih punya destinasi, kembalikan segera sambil memperbaruinya di latar.
+ */
+async function loadNearby(key, query) {
+  const fresh = cache.get(key);
+  if (fresh) return { data: fresh, cached: true, stale: false };
+
+  const stale = cache.get(key, { allowExpired: true });
+  let pending = pendingNearby.get(key);
+  if (!pending) {
+    pending = queryOverpass(query, { emptyIsSuspicious: true }).then(raw => {
+      const data = { elements: raw.elements, fetched_at: new Date().toISOString() };
+      cache.set(key, data, data.elements.length ? POI_TTL_SECONDS : EMPTY_TTL_SECONDS);
+      return data;
+    }).finally(() => pendingNearby.delete(key));
+    pendingNearby.set(key, pending);
+  }
+  if (stale?.elements.length) {
+    pending.catch(() => {}); // Respons sudah dikirim dan kegagalan sumber dicatat oleh queryOverpass.
+    return { data: stale, cached: true, stale: true };
+  }
+  return { data: await pending, cached: false, stale: false };
 }
 
 /**
@@ -179,40 +210,25 @@ async function queryOverpass(ql, { emptyIsSuspicious = false } = {}) {
  *
  * @returns {Promise<{places: Array, cached: boolean, stale?: boolean, fetched_at: string}>}
  */
-async function findNearby({ lat, lng, radiusM = 5000 }) {
+async function findNearbyLive({ lat, lng, radiusM = 5000 }) {
   // Cache key di-snap ke grid ~1.1 km, radius dibulatkan ke 500 m terdekat.
   const g = snapToGrid(lat, lng, 2);
   const rBucket = Math.ceil(radiusM / 500) * 500;
-  const key = `overpass:v2:${g.lat},${g.lng}:r${rBucket}`;
+  const key = `overpass:v3:${g.lat},${g.lng}:r${rBucket}`;
 
-  const result = await cache.wrap(key, POI_TTL_SECONDS, async () => {
-    const raw = await queryOverpass(buildQuery(g.lat, g.lng, rBucket), {
-      emptyIsSuspicious: true,
-    });
-    const elements = Array.isArray(raw.elements) ? raw.elements : [];
-    // Simpan elemen mentah di cache (bukan hasil jadi), supaya distance_m
-    // bisa dihitung ulang relatif ke posisi user yang sebenarnya.
-    return { elements, fetched_at: new Date().toISOString() };
-  });
+  // Jangkauan kueri mencakup pergeseran dari titik asal ke pusat grid.
+  const result = await loadNearby(key, buildQuery(g.lat, g.lng, rBucket + GRID_PADDING_M));
 
-  // Hasil kosong hanya disimpan 10 menit: kalau itu akibat mirror bermasalah,
-  // cache tidak "teracuni" selama berhari-hari.
-  if (!result.cached && result.data.elements.length === 0) {
-    cache.set(key, result.data, EMPTY_TTL_SECONDS);
+  const places = [];
+  const seen = new Set();
+  for (const element of result.data.elements) {
+    const place = toPlace(element, lat, lng, radiusM);
+    if (!place || !isInServiceArea(place.lat, place.lng)) continue;
+    const identity = JSON.stringify([place.name, place.category]);
+    if (seen.has(identity)) continue;
+    seen.add(identity);
+    places.push(place);
   }
-
-  const places = result.data.elements
-    .map((el) => toPlace(el, lat, lng))
-    .filter(Boolean)
-    // buang yang di luar radius sebenarnya (karena cache pakai grid+bucket)
-    .filter((p) => p.distance_m <= radiusM)
-    // dedupe by name+kategori (OSM sering punya node & way untuk objek sama)
-    .filter((p, i, arr) => {
-      const firstIdx = arr.findIndex(
-        (q) => q.name === p.name && q.category === p.category
-      );
-      return firstIdx === i;
-    });
 
   return {
     places,
@@ -223,7 +239,7 @@ async function findNearby({ lat, lng, radiusM = 5000 }) {
 }
 
 /** Ambil detail satu POI berdasarkan place_id (n123 / w456 / r789). */
-async function getPlaceById(placeId) {
+async function getPlaceByIdLive(placeId) {
   const parsed = parsePlaceId(placeId);
   if (!parsed) {
     const e = new Error('Format place_id tidak valid (contoh: n123456)');
@@ -260,10 +276,62 @@ out center tags;`;
   return { place, cached: result.cached };
 }
 
+
+// ---------------------------------------------------------------------------
+// Jalur snapshot OSM (scripts/sync-osm.js → osmSnapshot.js).
+// Dicoba lebih dulu; Overpass live (findNearbyLive/getPlaceByIdLive) hanya
+// cadangan bila snapshot belum ada atau titik di luar cakupannya.
+// ---------------------------------------------------------------------------
+const snapshot = require('./osmSnapshot');
+
+async function findNearby(args) {
+  const { lat, lng, radiusM = 5000 } = args;
+  const raw = snapshot.queryElements(lat, lng, radiusM);
+  if (!raw) return findNearbyLive(args);
+
+  const seenEl = new Set();
+  const seenName = new Set();
+  const places = [];
+  for (const el of raw) {
+    const k = `${el.type}/${el.id}`;
+    if (seenEl.has(k)) continue;
+    seenEl.add(k);
+    const p = toPlace(el, lat, lng, radiusM);
+    if (!p) continue;
+    // OSM sering punya node & way untuk objek yang sama: satu per nama+kategori
+    const nameKey = `${p.name}|${p.category}`;
+    if (seenName.has(nameKey)) continue;
+    seenName.add(nameKey);
+    places.push(p);
+  }
+  places.sort((a, b) => a.distance_m - b.distance_m);
+
+  const info = snapshot.info();
+  return {
+    places,
+    cached: true,
+    stale: Boolean(info.stale),
+    fetched_at: info.synced_at || new Date().toISOString(),
+    source: 'osm_snapshot',
+  };
+}
+
+async function getPlaceById(placeId) {
+  const el = snapshot.getElement(placeId);
+  if (el) {
+    const coords = elementCoords(el);
+    const place = toPlace(el, coords?.lat ?? 0, coords?.lng ?? 0);
+    if (place) {
+      delete place.distance_m;
+      place.raw_tags = el.tags || {};
+      return { place, cached: true };
+    }
+  }
+  return getPlaceByIdLive(placeId);
+}
+
 module.exports = {
   findNearby,
   getPlaceById,
-  toPlaceId,
   parsePlaceId,
-  POI_TTL_SECONDS,
 };
